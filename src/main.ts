@@ -107,10 +107,23 @@ function go(tab: Tab) {
   document.startViewTransition(() => mount(tab)).finished.finally(focusHeading);
 }
 
+let prevGold = store.s.gold;
+let prevCrystals = store.s.crystals;
+
+/** Petite impulsion sur une monnaie qui augmente */
+function bump(el: HTMLElement) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  el.parentElement?.animate([{ transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+}
+
 function renderHeader() {
   const s = store.s;
   goldEl.textContent = fmt(s.gold);
   crystalEl.textContent = fmt(s.crystals);
+  if (s.gold > prevGold) bump(goldEl);
+  if (s.crystals > prevCrystals) bump(crystalEl);
+  prevGold = s.gold;
+  prevCrystals = s.crystals;
   const n = claimableCount(s);
   questBadge.hidden = n === 0;
   questBadge.textContent = String(n);

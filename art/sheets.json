@@ -1,0 +1,154 @@
+[
+  {
+    "name": "sheet-01",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "amaterasu-hikari",
+      "kuroha-yami",
+      "kagura-mai",
+      "raijin-takeru"
+    ]
+  },
+  {
+    "name": "sheet-02",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "seraphine-aoi",
+      "tsukuyomi-rei",
+      "akane-homura",
+      "shiro-fubuki"
+    ]
+  },
+  {
+    "name": "sheet-03",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "kaito-arashi",
+      "sora-amane",
+      "ayame-kirishima",
+      "ren-kurogane"
+    ]
+  },
+  {
+    "name": "sheet-04",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "mikoto-shirogane",
+      "hana-sakuraba",
+      "rin-tachibana",
+      "yuki-mizore"
+    ]
+  },
+  {
+    "name": "sheet-05",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "nanami-kotone",
+      "haruto-kagami",
+      "natsu-hinata",
+      "momo-kasugai"
+    ]
+  },
+  {
+    "name": "sheet-06",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "riku-saotome",
+      "genji-okami",
+      "aiko-murasaki",
+      "shun-kazama"
+    ]
+  },
+  {
+    "name": "sheet-07",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "ichika-ryugasaki",
+      "daichi-iwamoto",
+      "tomoe-shimizu",
+      "kenta-mori"
+    ]
+  },
+  {
+    "name": "sheet-08",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "chiyo-fujimiya",
+      "yui-haneda",
+      "haru-nishimura",
+      "kotori-asahi"
+    ]
+  },
+  {
+    "name": "sheet-09",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "emi-hoshizora",
+      "misaki-tanabe",
+      "taro-yamada",
+      "yuto-sasaki"
+    ]
+  },
+  {
+    "name": "sheet-10",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "nao-fujita",
+      "rina-hayashi",
+      "saki-ueda",
+      "asuka-nakano"
+    ]
+  },
+  {
+    "name": "sheet-11",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "kenji-ishida",
+      "hiro-matsuda",
+      "daisuke-shimada",
+      "goro-takeda"
+    ]
+  },
+  {
+    "name": "sheet-12",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "takumi-fukuda",
+      "sakura-ono",
+      "kana-inoue",
+      "mio-aoki"
+    ]
+  },
+  {
+    "name": "sheet-13",
+    "cols": 2,
+    "rows": 2,
+    "ids": [
+      "hina-ogawa",
+      "mei-kobayashi",
+      "sota-kimura",
+      "yota-endo"
+    ]
+  },
+  {
+    "name": "sheet-14",
+    "cols": 2,
+    "rows": 1,
+    "ids": [
+      "jun-maeda",
+      "nene-shibata"
+    ]
+  }
+]

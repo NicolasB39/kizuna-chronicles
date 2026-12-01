@@ -34,7 +34,9 @@ Le jeton reste dans le stockage local du navigateur de l'appareil. Il n'est jama
 
 ## Illustrations
 
-Dépose les images dans `src/assets/characters/<id>.webp` (voir le README de ce dossier). Elles remplacent automatiquement les visuels provisoires.
+Les prompts Copilot sont dans `art/prompts.md` : 14 planches de 4 personnages (2 × 2).
+Enregistre chaque planche dans `art/sheets/sheet-XX.png`, puis lance `npm run portraits` pour la découper en portraits
+(`src/assets/characters/<id>.webp`). Ils remplacent automatiquement les visuels provisoires.
 
 ## Structure
 

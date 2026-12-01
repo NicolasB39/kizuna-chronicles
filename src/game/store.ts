@@ -19,6 +19,7 @@ export function defaultState(now = Date.now()): GameState {
     idleBankedAt: now,
     daily: { date: todayKey(), counters: { login: 1 }, claimed: [] },
     speed: 1,
+    auto: true,
   };
 }
 

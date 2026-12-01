@@ -22,25 +22,61 @@ export interface Unit {
   dr: number;
   buffUntil: number;
   buff: number;
+  /** Étourdi (boss en rupture) : passe ses actions */
+  stunUntil: number;
+  /** Boss : jauge de rupture 0..100, phase 1..3, enragé jusqu'à */
+  breakVal: number;
+  phase: number;
+  enrageUntil: number;
 }
 
 export type BattleEvent =
-  | { t: 'act'; src: string }
-  | { t: 'hit'; target: string; amount: number; crit: boolean }
+  | { t: 'act'; src: string; target: string }
+  | { t: 'hit'; src: string; target: string; amount: number; crit: boolean; broken: boolean }
   | { t: 'heal'; target: string; amount: number }
   | { t: 'ult'; src: string; name: string }
-  | { t: 'status'; target: string; text: string };
+  | { t: 'status'; target: string; text: string }
+  | { t: 'death'; target: string }
+  | { t: 'phase'; target: string; phase: number }
+  | { t: 'break'; target: string }
+  | { t: 'wave'; wave: number };
 
 const STEP = 50;
-export const TIME_LIMIT = 120_000;
+export const TIME_LIMIT = 150_000;
+export const BOSS_PHASES = 3;
+const STUN_MS = 4000;
+const ENRAGE_MS = 8000;
+
+/** Champs communs à toutes les unités au début d'un combat */
+export function freshStatus() {
+  return { tauntUntil: 0, drUntil: 0, dr: 0, buffUntil: 0, buff: 0, stunUntil: 0, breakVal: 0, phase: 1, enrageUntil: 0 };
+}
 
 export class Battle {
   time = 0;
   private acc = 0;
   result: 'win' | 'lose' | null = null;
   events: BattleEvent[] = [];
+  units: Unit[];
+  wave = 0;
+  /** Mode manuel : les ultimes des héros attendent que le joueur les lance */
+  manual = false;
+  /** Coups consécutifs des héros sans qu'un héros soit touché */
+  combo = 0;
+  /** Dégâts infligés par chaque unité */
+  dmgBy: Record<string, number> = {};
 
-  constructor(public units: Unit[], private rand: () => number = Math.random) {}
+  constructor(
+    private allies: Unit[],
+    private waves: Unit[][],
+    private rand: () => number = Math.random,
+  ) {
+    this.units = [...allies, ...waves[0]];
+  }
+
+  get waveCount() {
+    return this.waves.length;
+  }
 
   /** Fait avancer le combat de `ms` millisecondes de temps de jeu */
   advance(ms: number) {
@@ -55,13 +91,54 @@ export class Battle {
     return this.units.filter((u) => u.side === side && u.hp > 0);
   }
 
+  get boss(): Unit | undefined {
+    return this.units.find((u) => u.boss && u.hp > 0);
+  }
+
+  /** Les `n` prochaines unités à agir (estimation à partir des jauges et vitesses) */
+  upcoming(n: number): string[] {
+    const sim = this.units.filter((u) => u.hp > 0).map((u) => ({ uid: u.uid, g: u.gauge, spd: u.spd }));
+    const out: string[] = [];
+    if (!sim.length) return out;
+    while (out.length < n) {
+      let best = sim[0];
+      let bt = Infinity;
+      for (const s of sim) {
+        const t = (1000 - s.g) / s.spd;
+        if (t < bt) {
+          bt = t;
+          best = s;
+        }
+      }
+      for (const s of sim) s.g += bt * s.spd;
+      best.g -= 1000;
+      out.push(best.uid);
+    }
+    return out;
+  }
+
+  /** Le joueur lance l'ultime d'un héros (mode manuel). Renvoie false s'il n'est pas prêt. */
+  castUlt(uid: string): boolean {
+    const u = this.units.find((x) => x.uid === uid);
+    if (!u || this.result || u.side !== 'ally' || u.hp <= 0 || !u.skill || u.energy < 100) return false;
+    const foes = this.alive('enemy');
+    if (!foes.length) return false;
+    u.energy = 0;
+    this.ult(u, foes);
+    this.checkEnd();
+    return true;
+  }
+
   private tick() {
     this.time += STEP;
     for (const u of this.units) {
       if (u.hp <= 0) continue;
+      // Fin de rupture : la jauge repart de zéro
+      if (u.boss && u.breakVal >= 100 && u.stunUntil <= this.time) u.breakVal = 0;
       u.gauge += (u.spd * STEP) / 100;
       if (u.gauge >= 1000) {
         u.gauge -= 1000;
+        if (u.stunUntil > this.time) continue;
         this.act(u);
         if (this.checkEnd()) return;
       }
@@ -70,21 +147,28 @@ export class Battle {
   }
 
   private checkEnd() {
-    if (!this.alive('enemy').length) this.result = 'win';
-    else if (!this.alive('ally').length) this.result = 'lose';
+    if (!this.alive('enemy').length) {
+      if (this.wave < this.waves.length - 1) {
+        this.wave++;
+        this.units = [...this.allies, ...this.waves[this.wave]];
+        this.events.push({ t: 'wave', wave: this.wave });
+      } else this.result = 'win';
+    } else if (!this.alive('ally').length) this.result = 'lose';
     return this.result !== null;
   }
 
   private act(u: Unit) {
     const foes = this.alive(u.side === 'ally' ? 'enemy' : 'ally');
     if (!foes.length) return;
-    this.events.push({ t: 'act', src: u.uid });
-    if (u.skill && u.energy >= 100) {
+    const autoUlt = u.side === 'enemy' || !this.manual;
+    if (u.skill && u.energy >= 100 && autoUlt) {
       u.energy = 0;
       this.ult(u, foes);
       return;
     }
-    this.hit(u, this.pickTarget(u, foes), 1);
+    const target = this.pickTarget(u, foes);
+    this.events.push({ t: 'act', src: u.uid, target: target.uid });
+    this.hit(u, target, 1);
     u.energy = Math.min(100, u.energy + 25);
   }
 
@@ -103,15 +187,41 @@ export class Battle {
   }
 
   private hit(src: Unit, target: Unit, mult: number) {
-    const atk = src.atk * (1 + (src.buffUntil > this.time ? src.buff : 0));
-    let raw = ((atk * mult * 100) / (100 + target.def)) * (0.9 + this.rand() * 0.2);
+    if (target.hp <= 0) return;
+    const bonus = (src.buffUntil > this.time ? src.buff : 0) + (src.enrageUntil > this.time ? 0.3 : 0);
+    let raw = ((src.atk * (1 + bonus) * mult * 100) / (100 + target.def)) * (0.9 + this.rand() * 0.2);
     const crit = this.rand() < 0.1;
     if (crit) raw *= 1.5;
     if (target.drUntil > this.time) raw *= 1 - target.dr;
+    const broken = target.stunUntil > this.time;
+    if (broken) raw *= 2;
     const amount = Math.max(1, Math.round(raw));
     target.hp = Math.max(0, target.hp - amount);
     target.energy = Math.min(100, target.energy + 8);
-    this.events.push({ t: 'hit', target: target.uid, amount, crit });
+    this.dmgBy[src.uid] = (this.dmgBy[src.uid] ?? 0) + amount;
+    if (src.side === 'ally') this.combo++;
+    else this.combo = 0;
+    this.events.push({ t: 'hit', src: src.uid, target: target.uid, amount, crit, broken });
+
+    if (target.boss && target.hp > 0) {
+      // Jauge de rupture : les ultimes et les critiques la remplissent plus vite
+      if (!broken && target.breakVal < 100) {
+        target.breakVal = Math.min(100, target.breakVal + (mult > 1 ? 6 : 2.5) + (crit ? 2 : 0));
+        if (target.breakVal >= 100) {
+          target.stunUntil = this.time + STUN_MS;
+          this.events.push({ t: 'break', target: target.uid });
+        }
+      }
+      // Changement de phase : le boss s'enrage
+      const ratio = target.hp / target.maxHp;
+      const phase = Math.min(BOSS_PHASES, 1 + Math.floor((1 - ratio) * BOSS_PHASES));
+      if (phase > target.phase) {
+        target.phase = phase;
+        target.enrageUntil = this.time + ENRAGE_MS;
+        this.events.push({ t: 'phase', target: target.uid, phase });
+      }
+    }
+    if (target.hp <= 0) this.events.push({ t: 'death', target: target.uid });
   }
 
   private heal(target: Unit, amount: number) {

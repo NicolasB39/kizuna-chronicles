@@ -1,4 +1,4 @@
-import type { Unit } from './battle';
+import { freshStatus, type Unit } from './battle';
 
 export const STAGES_PER_CHAPTER = 10;
 
@@ -38,37 +38,35 @@ export function stageReward(stage: number) {
   };
 }
 
-export function makeEnemies(stage: number): Unit[] {
+/**
+ * Ennemis de l'étape, vague par vague.
+ * Étape normale : une vague. Étape de boss : une vague de sbires, puis le boss seul.
+ */
+export function makeWaves(stage: number): Unit[][] {
   const { chapter, boss } = stageInfo(stage);
   const f = growth(stage);
-  const count = boss ? 2 : chapter === 1 ? 3 : chapter <= 3 ? 4 : 5;
-  const units: Unit[] = [];
-  const base = (i: number, name: string, mult: number, isBoss = false): Unit => {
-    const hp = Math.round(700 * f * mult * (isBoss ? 4 : 1));
+  const count = chapter === 1 ? 3 : chapter <= 3 ? 4 : 5;
+  const base = (wave: number, i: number, name: string, mult: number, isBoss = false): Unit => {
+    const hp = Math.round(700 * f * mult * (isBoss ? 5.5 : 1));
     return {
-      uid: `e${i}`,
+      uid: `e${wave}-${i}`,
       side: 'enemy',
       name,
       cls: 'enemy',
       boss: isBoss,
       maxHp: hp,
       hp,
-      atk: Math.round(60 * f * mult * (isBoss ? 1.5 : 1)),
+      atk: Math.round(60 * f * mult * (isBoss ? 2.1 : 1)),
       def: Math.round(30 * f * mult),
       spd: 90 + ((stage + i * 7) % 15),
       gauge: (i * 173) % 600,
       energy: 0,
       skill: isBoss ? { kind: 'storm', name: 'Fureur', power: 0.8 } : undefined,
-      tauntUntil: 0,
-      drUntil: 0,
-      dr: 0,
-      buffUntil: 0,
-      buff: 0,
+      ...freshStatus(),
     };
   };
-  if (boss) units.push(base(0, BOSS_NAMES[(chapter - 1) % BOSS_NAMES.length], 1, true));
-  for (let i = 0; i < count; i++) {
-    units.push(base(i + 1, ENEMY_NAMES[(stage * 3 + i) % ENEMY_NAMES.length], boss ? 0.8 : 1));
-  }
-  return units;
+  const minions = (wave: number, n: number, mult: number) =>
+    Array.from({ length: n }, (_, i) => base(wave, i, ENEMY_NAMES[(stage * 3 + i) % ENEMY_NAMES.length], mult));
+  if (!boss) return [minions(0, count, 1)];
+  return [minions(0, Math.max(2, count - 1), 0.85), [base(1, 0, BOSS_NAMES[(chapter - 1) % BOSS_NAMES.length], 1, true)]];
 }

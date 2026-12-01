@@ -49,7 +49,9 @@ export interface GameState {
   idleBank: { gold: number; crystals: number };
   idleBankedAt: number;
   daily: { date: string; counters: Record<string, number>; claimed: string[] };
-  speed: 1 | 2;
+  speed: 1 | 2 | 3;
+  /** Mode AUTO : les ultimes partent seuls. Sinon le joueur les lance. */
+  auto: boolean;
 }
 
 export const RARITIES: Rarity[] = ['R', 'SR', 'SSR', 'UR'];

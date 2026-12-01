@@ -1,13 +1,17 @@
 # Illustrations des personnages
 
-Dépose ici une image par personnage, nommée avec l'identifiant du héros :
+Ce dossier contient un portrait par personnage, nommé avec l'identifiant du héros (`amaterasu-hikari.webp`…).
+Chaque image présente ici remplace automatiquement le visuel provisoire au prochain build.
 
-```
-amaterasu-hikari.webp
-kuroha-yami.png
-...
-```
+## Méthode conseillée : les planches
 
-Formats acceptés : `.webp` (recommandé), `.png`, `.jpg`. Format conseillé : portrait 3:4, par exemple 600 × 800 px.
+1. Génère les planches avec les prompts de `art/prompts.md` (4 personnages par image, 14 images au total).
+2. Enregistre-les dans `art/sheets/` (`sheet-01.png`, `sheet-02.png`…).
+3. Lance `npm run portraits` : le script découpe chaque planche et écrit les portraits ici, en 480 × 640 (WebP).
 
-L'image remplace automatiquement le visuel provisoire au prochain build. La liste des identifiants se trouve dans `src/data/characters.ts` (le nom en minuscules, sans accents, avec des tirets).
+Pour refaire une seule planche : `npm run portraits sheet-03`.
+
+## Image isolée
+
+Tu peux aussi déposer directement un fichier `<id>.webp` (ou `.png`, `.jpg`), au format portrait 3:4.
+Les identifiants sont listés dans `art/sheets.json`. Attention : `npm run portraits` réécrit les portraits des planches présentes dans `art/sheets/`.

@@ -1,8 +1,8 @@
 import { CHAR_BY_ID } from '../data/characters';
-import { Battle, type BattleEvent, type Unit } from './battle';
+import { Battle, freshStatus, type BattleEvent, type Unit } from './battle';
 import { bankIdle } from './idle';
 import { track } from './quests';
-import { makeEnemies, stageReward } from './stages';
+import { makeWaves, stageReward } from './stages';
 import { heroStats } from './stats';
 import { store } from './store';
 
@@ -12,11 +12,20 @@ import { store } from './store';
  */
 type Listener = (battle: Battle | null, events: BattleEvent[]) => void;
 
+export interface Outcome {
+  result: 'win' | 'lose';
+  gold: number;
+  crystals: number;
+  /** Héros qui a infligé le plus de dégâts */
+  mvp: string | null;
+}
+
 let battle: Battle | null = null;
 let nextTimer = 0;
 let last = 0;
+let pausedUntil = 0;
 const listeners = new Set<Listener>();
-export let lastOutcome: { result: 'win' | 'lose'; gold: number; crystals: number } | null = null;
+export let lastOutcome: Outcome | null = null;
 
 function makeAllies(): Unit[] {
   const s = store.s;
@@ -39,11 +48,7 @@ function makeAllies(): Unit[] {
       gauge: (i * 137) % 500,
       energy: 0,
       skill: def.skill,
-      tauntUntil: 0,
-      drUntil: 0,
-      dr: 0,
-      buffUntil: 0,
-      buff: 0,
+      ...freshStatus(),
     }];
   });
 }
@@ -67,13 +72,27 @@ export function refreshHero(id: string) {
   }
 }
 
+/** Met le combat en pause un instant (cinématique d'ultime) */
+export function pauseBattle(ms: number) {
+  pausedUntil = Math.max(pausedUntil, performance.now() + ms);
+}
+
+/** Le joueur lance l'ultime d'un héros (mode manuel) */
+export function castUlt(uid: string): boolean {
+  if (!battle) return false;
+  const ok = battle.castUlt(uid);
+  if (ok) flush();
+  return ok;
+}
+
 /** (Re)lance le combat de l'étape en cours, par exemple après un changement d'équipe */
 export function restartBattle() {
   clearTimeout(nextTimer);
   nextTimer = 0;
   lastOutcome = null;
+  pausedUntil = 0;
   const allies = makeAllies();
-  battle = allies.length ? new Battle([...allies, ...makeEnemies(store.s.stage)]) : null;
+  battle = allies.length ? new Battle(allies, makeWaves(store.s.stage)) : null;
   emit([]);
 }
 
@@ -87,6 +106,14 @@ export function onBattle(fn: Listener) {
   return () => listeners.delete(fn);
 }
 
+function mvpOf(b: Battle): string | null {
+  let best: Unit | null = null;
+  for (const u of b.units) {
+    if (u.side === 'ally' && (b.dmgBy[u.uid] ?? 0) > (best ? b.dmgBy[best.uid] ?? 0 : 0)) best = u;
+  }
+  return best ? best.name.split(' ')[0] : null;
+}
+
 function finish(b: Battle) {
   const s = store.s;
   if (b.result === 'win') {
@@ -96,24 +123,31 @@ function finish(b: Battle) {
     bankIdle(s); // le nouveau taux du coffre ne compte qu'à partir de maintenant
     s.stage++;
     track(s, 'wins');
-    lastOutcome = { result: 'win', ...r };
+    lastOutcome = { result: 'win', ...r, mvp: mvpOf(b) };
   } else {
-    lastOutcome = { result: 'lose', gold: 0, crystals: 0 };
+    lastOutcome = { result: 'lose', gold: 0, crystals: 0, mvp: null };
   }
   store.commit();
-  nextTimer = window.setTimeout(restartBattle, b.result === 'win' ? 1500 : 2500);
+  nextTimer = window.setTimeout(restartBattle, b.result === 'win' ? 1800 : 2500);
+}
+
+/** Transmet les événements en attente aux écrans, et clôt le combat s'il est fini */
+function flush() {
+  if (!battle) return;
+  const events = battle.events;
+  battle.events = [];
+  if (battle.result && !lastOutcome) finish(battle);
+  emit(events);
 }
 
 function frame(now: number) {
   // Plafonne le delta : quand l'appli est en arrière-plan, le combat se met en pause
   const dt = Math.min(250, now - (last || now));
   last = now;
-  if (battle && !battle.result) {
+  if (battle && !battle.result && now >= pausedUntil) {
+    battle.manual = !store.s.auto;
     battle.advance(dt * store.s.speed);
-    const events = battle.events;
-    battle.events = [];
-    if (battle.result) finish(battle);
-    emit(events);
+    flush();
   }
   requestAnimationFrame(frame);
 }

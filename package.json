@@ -7,10 +7,12 @@
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
-    "icons": "pwa-assets-generator --preset minimal-2023 public/logo.svg"
+    "icons": "pwa-assets-generator --preset minimal-2023 public/logo.svg",
+    "portraits": "node scripts/split-sheets.mjs"
   },
   "devDependencies": {
     "@vite-pwa/assets-generator": "^2.0.0",
+    "sharp": "^0.35.6",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vite-plugin-pwa": "^2.0.0"

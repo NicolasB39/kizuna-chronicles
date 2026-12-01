@@ -1,5 +1,10 @@
 node_modules
 dist
 dev-dist
+# Planches sources (≈3,5 Mo chacune) : seuls les portraits découpés sont versionnés
+art/sheets/*.png
+art/sheets/*.jpg
+art/sheets/*.jpeg
+art/sheets/*.webp
 *.local
 .DS_Store
