@@ -1,8 +1,10 @@
 import { CHAR_BY_ID } from '../data/characters';
 import { Battle, freshStatus, type BattleEvent, type Unit } from './battle';
+import { DUO_ATK_BONUS } from '../data/lines';
+import { activeDuos, BOND_STAT_BONUS, gainBond, heroBond } from './bond';
 import { bankIdle } from './idle';
 import { track } from './quests';
-import { makeWaves, stageReward } from './stages';
+import { makeWaves, stageInfo, stageReward } from './stages';
 import { heroStats } from './stats';
 import { store } from './store';
 
@@ -18,6 +20,13 @@ export interface Outcome {
   crystals: number;
   /** Héros qui a infligé le plus de dégâts */
   mvp: string | null;
+  mvpId: string | null;
+  mvpDamage: number;
+  totalDamage: number;
+  maxCombo: number;
+  boss: boolean;
+  /** Héros dont le lien a monté d'un niveau */
+  bondUps: { id: string; level: number }[];
 }
 
 let battle: Battle | null = null;
@@ -27,13 +36,27 @@ let pausedUntil = 0;
 const listeners = new Set<Listener>();
 export let lastOutcome: Outcome | null = null;
 
+/** Stats de combat d'un héros : niveau et éveil, plus les bonus de lien et de duo */
+function battleStats(id: string) {
+  const s = store.s;
+  const h = s.heroes[id];
+  const st = heroStats(CHAR_BY_ID[id], h.level, h.stars);
+  const bond = 1 + heroBond(s, id).level * BOND_STAT_BONUS;
+  const duo = activeDuos(s.team).some((d) => d.a === id || d.b === id) ? 1 + DUO_ATK_BONUS : 1;
+  return {
+    hp: Math.round(st.hp * bond),
+    atk: Math.round(st.atk * bond * duo),
+    def: Math.round(st.def * bond),
+    spd: st.spd,
+  };
+}
+
 function makeAllies(): Unit[] {
   const s = store.s;
   return s.team.flatMap((id, i) => {
     if (!id || !s.heroes[id]) return [];
-    const h = s.heroes[id];
     const def = CHAR_BY_ID[id];
-    const st = heroStats(def, h.level, h.stars);
+    const st = battleStats(id);
     return [{
       uid: `a${i}`,
       side: 'ally' as const,
@@ -61,7 +84,7 @@ export function getBattle() {
 export function refreshHero(id: string) {
   const h = store.s.heroes[id];
   if (!battle || battle.result || !h) return;
-  const st = heroStats(CHAR_BY_ID[id], h.level, h.stars);
+  const st = battleStats(id);
   for (const u of battle.units) {
     if (u.heroId !== id || u.hp <= 0) continue;
     u.hp = Math.round((u.hp / u.maxHp) * st.hp);
@@ -106,29 +129,46 @@ export function onBattle(fn: Listener) {
   return () => listeners.delete(fn);
 }
 
-function mvpOf(b: Battle): string | null {
+function mvpOf(b: Battle): Unit | null {
   let best: Unit | null = null;
   for (const u of b.units) {
     if (u.side === 'ally' && (b.dmgBy[u.uid] ?? 0) > (best ? b.dmgBy[best.uid] ?? 0 : 0)) best = u;
   }
-  return best ? best.name.split(' ')[0] : null;
+  return best;
 }
 
 function finish(b: Battle) {
   const s = store.s;
+  const boss = stageInfo(s.stage).boss;
+  const mvp = mvpOf(b);
+  const totalDamage = b.units.filter((u) => u.side === 'ally').reduce((t, u) => t + (b.dmgBy[u.uid] ?? 0), 0);
+  const common = {
+    mvp: mvp ? mvp.name.split(' ')[0] : null,
+    mvpId: mvp?.heroId ?? null,
+    mvpDamage: mvp ? b.dmgBy[mvp.uid] ?? 0 : 0,
+    totalDamage,
+    maxCombo: b.maxCombo,
+    boss,
+  };
+  s.stats.maxCombo = Math.max(s.stats.maxCombo, b.maxCombo);
   if (b.result === 'win') {
     const r = stageReward(s.stage);
     s.gold += r.gold;
     s.crystals += r.crystals;
     bankIdle(s); // le nouveau taux du coffre ne compte qu'à partir de maintenant
     s.stage++;
+    s.stats.wins++;
+    if (boss) s.stats.bossWins++;
     track(s, 'wins');
-    lastOutcome = { result: 'win', ...r, mvp: mvpOf(b) };
+    const ids = b.units.filter((u) => u.side === 'ally' && u.heroId).map((u) => u.heroId!);
+    const bondUps = gainBond(s, ids, common.mvpId);
+    lastOutcome = { result: 'win', ...r, ...common, bondUps };
   } else {
-    lastOutcome = { result: 'lose', gold: 0, crystals: 0, mvp: null };
+    lastOutcome = { result: 'lose', gold: 0, crystals: 0, ...common, bondUps: [] };
   }
   store.commit();
-  nextTimer = window.setTimeout(restartBattle, b.result === 'win' ? 1800 : 2500);
+  // Après un boss, on laisse le temps de voir le récapitulatif
+  nextTimer = window.setTimeout(restartBattle, b.result === 'win' ? (boss ? 4200 : 1800) : 2500);
 }
 
 /** Transmet les événements en attente aux écrans, et clôt le combat s'il est fini */

@@ -4,6 +4,8 @@ import { refreshHero } from '../game/runner';
 import { heroStats, levelCost, MAX_STARS, maxLevel, power } from '../game/stats';
 import { store } from '../game/store';
 import { CLASS_LABEL } from '../game/types';
+import { sfx } from '../audio/sound';
+import { bondSection } from './bonds';
 import { openDialog } from './dialog';
 import { fmt, h } from './dom';
 import { goldIcon } from './icons';
@@ -34,6 +36,7 @@ function levelUp(id: string, levels: number) {
   store.s.heroes[id].level += n;
   track(store.s, 'levelups', n);
   store.commit();
+  sfx('levelup');
   refreshHero(id);
 }
 
@@ -67,6 +70,7 @@ export function openHeroDetail(id: string) {
       ),
       h('div', { class: 'stats' }, stat('PV', st.hp), stat('ATQ', st.atk), stat('DÉF', st.def), stat('VIT', st.spd)),
       h('div', { class: 'skill' }, h('strong', {}, `Ultime · ${def.skill.name}`), h('p', {}, skillDescription(def))),
+      owned ? bondSection(id) : null,
     ];
 
     if (owned) {

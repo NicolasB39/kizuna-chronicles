@@ -42,5 +42,6 @@ export function fmtDuration(ms: number): string {
   const hh = Math.floor(m / 60);
   const mm = m % 60;
   if (hh === 0) return `${mm} min`;
+  if (hh >= 48) return `${Math.floor(hh / 24)} j ${hh % 24} h`;
   return mm ? `${hh} h ${String(mm).padStart(2, '0')}` : `${hh} h`;
 }

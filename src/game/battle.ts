@@ -63,6 +63,7 @@ export class Battle {
   manual = false;
   /** Coups consécutifs des héros sans qu'un héros soit touché */
   combo = 0;
+  maxCombo = 0;
   /** Dégâts infligés par chaque unité */
   dmgBy: Record<string, number> = {};
 
@@ -199,7 +200,7 @@ export class Battle {
     target.hp = Math.max(0, target.hp - amount);
     target.energy = Math.min(100, target.energy + 8);
     this.dmgBy[src.uid] = (this.dmgBy[src.uid] ?? 0) + amount;
-    if (src.side === 'ally') this.combo++;
+    if (src.side === 'ally') this.maxCombo = Math.max(this.maxCombo, ++this.combo);
     else this.combo = 0;
     this.events.push({ t: 'hit', src: src.uid, target: target.uid, amount, crit, broken });
 

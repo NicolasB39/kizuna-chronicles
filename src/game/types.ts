@@ -52,6 +52,31 @@ export interface GameState {
   speed: 1 | 2 | 3;
   /** Mode AUTO : les ultimes partent seuls. Sinon le joueur les lance. */
   auto: boolean;
+  playerName: string;
+  /** Héros affiché sur l'accueil */
+  favorite: string | null;
+  /** Points de lien (affinité) par héros */
+  bonds: Record<string, number>;
+  /** Scènes déjà vues (histoire, liens) */
+  seen: string[];
+  expeditions: { date: string; list: Expedition[] };
+  /** Succès dont la récompense a été récupérée */
+  achievements: string[];
+  stats: { urPulls: number; ssrPulls: number; wins: number; bossWins: number; maxCombo: number; expeditions: number };
+  settings: { sfx: boolean; music: boolean; vibrate: boolean; notify: boolean };
+}
+
+export interface Expedition {
+  id: string;
+  name: string;
+  /** Durée en millisecondes */
+  dur: number;
+  gold: number;
+  crystals: number;
+  /** Héros envoyés (vide = pas encore partie) */
+  heroes: string[];
+  start: number;
+  claimed: boolean;
 }
 
 export const RARITIES: Rarity[] = ['R', 'SR', 'SSR', 'UR'];

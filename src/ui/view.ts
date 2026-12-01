@@ -1,4 +1,4 @@
-export type Tab = 'combat' | 'summon' | 'heroes' | 'team' | 'quests';
+export type Tab = 'home' | 'combat' | 'summon' | 'heroes' | 'team' | 'quests';
 
 export interface View {
   el: HTMLElement;

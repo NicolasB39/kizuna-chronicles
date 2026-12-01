@@ -1,8 +1,11 @@
 import { CHAR_BY_ID } from '../../data/characters';
+import { BOSS_QUOTES, heroLine, type LineKind } from '../../data/lines';
+import { sfx, vibrate } from '../../audio/sound';
 import { BOSS_PHASES, TIME_LIMIT, type Battle, type BattleEvent, type Unit } from '../../game/battle';
 import { claimIdle, IDLE_CAP_MS, idlePending, idleRates } from '../../game/idle';
 import { track } from '../../game/quests';
-import { castUlt, getBattle, lastOutcome, onBattle, pauseBattle } from '../../game/runner';
+import { castUlt, getBattle, lastOutcome, onBattle, pauseBattle, type Outcome } from '../../game/runner';
+import { ambientLayer, refreshAmbient } from '../ambient';
 import { stageInfo } from '../../game/stages';
 import { store } from '../../game/store';
 import { toast } from '../dialog';
@@ -107,7 +110,8 @@ export function combatView(ctx: Ctx): View {
   );
   const cutin = h('div', { class: 'cutin', hidden: true, 'aria-hidden': 'true' }, cutDim, cutBand);
 
-  const arena = h('div', { class: 'arena' }, field, bossPanel, combo, banner, timer, ultBanner, cutin);
+  const ambient = ambientLayer(12);
+  const arena = h('div', { class: 'arena' }, ambient, field, bossPanel, combo, banner, timer, ultBanner, cutin);
 
   // ---------- Héros (dock) ----------
   const dock = h('div', { class: 'dock', 'aria-label': 'Héros' });
@@ -224,6 +228,7 @@ export function combatView(ctx: Ctx): View {
     cutin.hidden = true;
     banner.textContent = '';
     banner.className = 'arena-banner';
+    arena.querySelector('.recap')?.remove();
     battleBox.hidden = !b;
     empty.hidden = !!b;
     if (!b) return;
@@ -395,34 +400,50 @@ export function combatView(ctx: Ctx): View {
         if (e.crit) float(e.target, 'CRITIQUE', 'tag');
         flash(e.target, e.crit);
         if (e.crit || e.broken) shake(e.broken ? 4 : 3);
+        sfx(e.crit ? 'crit' : 'hit');
         break;
       case 'heal':
         if (e.amount > 0) float(e.target, `+${fmt(e.amount)}`, 'heal');
         break;
       case 'ult': {
         const u = b.units.find((x) => x.uid === e.src);
-        if (u?.side === 'ally') showBanner(`${u.name.split(' ')[0]} · ${e.name}`, 'ally');
-        else showBanner(e.name, 'enemy');
+        if (u?.side === 'ally') {
+          showBanner(`${u.name.split(' ')[0]} · ${e.name}`, 'ally');
+          say(u, 'ult');
+        } else showBanner(e.name, 'enemy');
+        sfx('ult');
         break;
       }
       case 'status':
         float(e.target, e.text, 'status');
         break;
-      case 'death':
-        if (e.target.startsWith('e')) loot(e.target);
+      case 'death': {
+        const u = b.units.find((x) => x.uid === e.target);
+        if (e.target.startsWith('e')) {
+          loot(e.target);
+          sfx('coin');
+        } else if (u) say(u, 'ko');
         break;
+      }
       case 'phase':
         showBanner(`Le boss s'enrage ! Phase ${e.phase}/${BOSS_PHASES}`, 'enemy');
         shake(5);
+        vibrate([30, 40, 30]);
         break;
       case 'break':
         float(e.target, 'RUPTURE !', 'break');
         shake(6);
+        sfx('break');
+        vibrate(60);
         break;
-      case 'wave':
+      case 'wave': {
         buildEnemies(b);
-        showBanner(b.boss ? 'Le boss apparaît !' : `Vague ${e.wave + 1}/${b.waveCount}`, b.boss ? 'enemy' : 'info');
+        const boss = b.boss;
+        const quote = boss ? BOSS_QUOTES[boss.name] : null;
+        showBanner(boss ? (quote ? `${boss.name} : « ${quote} »` : 'Le boss apparaît !') : `Vague ${e.wave + 1}/${b.waveCount}`, boss ? 'enemy' : 'info');
+        if (boss) vibrate(40);
         break;
+      }
     }
   }
 
@@ -532,12 +553,72 @@ export function combatView(ctx: Ctx): View {
     }
 
     if (b.result && lastOutcome && !banner.textContent) {
-      banner.className = `arena-banner show ${lastOutcome.result}`;
+      const o = lastOutcome;
+      banner.className = `arena-banner show ${o.result}`;
       banner.textContent =
-        lastOutcome.result === 'win'
-          ? `Victoire ! +${fmt(lastOutcome.gold)} or · +${lastOutcome.crystals} cristaux${lastOutcome.mvp ? ` · MVP ${lastOutcome.mvp}` : ''}`
+        o.result === 'win'
+          ? `Victoire ! +${fmt(o.gold)} or · +${o.crystals} cristaux${o.mvp ? ` · MVP ${o.mvp}` : ''}`
           : 'Défaite… Monte tes héros de niveau, nouvel essai';
+      sfx(o.result === 'win' ? 'win' : 'lose');
+      if (o.result === 'win') {
+        const mvpUnit = b.units.find((u) => u.heroId === o.mvpId);
+        if (mvpUnit) say(mvpUnit, 'win', true);
+        for (const up of o.bondUps) toast(`Lien avec ${CHAR_BY_ID[up.id].name.split(' ')[0]} : niveau ${up.level} ! Nouvelle scène dans sa fiche.`);
+        if (o.boss) showRecap(o);
+      }
     }
+  }
+
+  /** Récapitulatif après la victoire contre un boss, avec confettis */
+  function showRecap(o: Outcome) {
+    banner.className = 'arena-banner';
+    const def = o.mvpId ? CHAR_BY_ID[o.mvpId] : null;
+    const confetti = h('div', { class: 'confetti', 'aria-hidden': 'true' });
+    if (!reduceMotion.matches) {
+      const colors = ['#ff5fa2', '#ffcf5a', '#74c8ff', '#b98bff', '#66e6a8'];
+      for (let i = 0; i < 36; i++) {
+        const c = h('i');
+        c.style.setProperty('--x', `${Math.random() * 100}%`);
+        c.style.setProperty('--c', colors[i % colors.length]);
+        c.style.setProperty('--d', `${(1.6 + Math.random() * 1.4).toFixed(2)}s`);
+        c.style.setProperty('--delay', `${(Math.random() * 0.5).toFixed(2)}s`);
+        c.style.setProperty('--r', `${Math.round(Math.random() * 720 - 360)}deg`);
+        confetti.append(c);
+      }
+    }
+    const stat = (label: string, v: string) => h('div', { class: 'stat' }, h('span', { class: 'muted' }, label), h('strong', {}, v));
+    const recap = h(
+      'div',
+      { class: 'recap', role: 'status' },
+      confetti,
+      h('strong', { class: 'recap-title' }, 'Boss vaincu !'),
+      def ? portrait(def, 'md') : null,
+      def ? h('span', { class: 'recap-mvp' }, `MVP · ${def.name}`) : null,
+      h(
+        'div',
+        { class: 'stats' },
+        stat('Dégâts', fmt(o.totalDamage)),
+        stat('MVP', fmt(o.mvpDamage)),
+        stat('Combo max', String(o.maxCombo)),
+        stat('Cristaux', `+${o.crystals}`),
+      ),
+    );
+    arena.append(recap);
+    vibrate([30, 50, 30, 50, 80]);
+  }
+
+  /** Bulle de réplique au-dessus d'un héros (une à la fois, pour ne pas surcharger) */
+  let lastSay = 0;
+  function say(u: Unit, kind: LineKind, force = false) {
+    const now = performance.now();
+    if (!u.heroId || (!force && now - lastSay < 1500)) return;
+    lastSay = now;
+    const n = nodes.get(u.uid);
+    if (!n) return;
+    n.querySelector('.say')?.remove();
+    const bubbleEl = h('span', { class: 'say' }, heroLine(CHAR_BY_ID[u.heroId], kind, store.s.playerName));
+    n.append(bubbleEl);
+    window.setTimeout(() => bubbleEl.remove(), 1900);
   }
 
   function update(b: Battle | null, events: BattleEvent[]) {
@@ -584,7 +665,11 @@ export function combatView(ctx: Ctx): View {
   renderStatic();
   const unsubStore = store.subscribe(renderStatic);
   const unsubBattle = onBattle(update);
-  const t = setInterval(renderChest, 1000);
+  let tick = 0;
+  const t = setInterval(() => {
+    renderChest();
+    if (++tick % 60 === 0) refreshAmbient(ambient);
+  }, 1000);
 
   return {
     el,

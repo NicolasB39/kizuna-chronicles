@@ -1,4 +1,6 @@
 import { CHAR_BY_ID } from '../../data/characters';
+import { DUOS } from '../../data/lines';
+import { activeDuos } from '../../game/bond';
 import { restartBattle } from '../../game/runner';
 import { ownedPower } from '../../game/stats';
 import { store } from '../../game/store';
@@ -66,6 +68,7 @@ export function teamView(): View {
   const slots = h('div', { class: 'team-slots' });
   const total = h('strong');
   const hint = h('p', { class: 'muted hint' });
+  const duoBox = h('div', { class: 'duo-box' });
 
   const el = h(
     'section',
@@ -73,6 +76,7 @@ export function teamView(): View {
     h('header', { class: 'view-head' }, h('h1', { tabindex: -1 }, 'Équipe'), h('button', { class: 'btn small', type: 'button', onclick: autoTeam }, 'Équipe auto')),
     h('p', {}, h('span', { class: 'muted' }, 'Puissance totale '), total),
     slots,
+    duoBox,
     hint,
   );
 
@@ -95,6 +99,13 @@ export function teamView(): View {
       }),
     );
     total.textContent = fmt(sum);
+    // Duos actifs et duos possibles avec les héros obtenus
+    const active = activeDuos(s.team);
+    const possible = DUOS.filter((d) => s.heroes[d.a] && s.heroes[d.b] && !active.includes(d));
+    duoBox.replaceChildren(
+      ...active.map((d) => h('div', { class: 'duo active' }, h('strong', {}, `♥ Duo « ${d.name} » actif`), h('span', { class: 'muted' }, ` ${CHAR_BY_ID[d.a].name.split(' ')[0]} et ${CHAR_BY_ID[d.b].name.split(' ')[0]} · ATQ +8 %`))),
+      ...possible.slice(0, 3).map((d) => h('div', { class: 'duo' }, h('strong', {}, `Duo « ${d.name} » possible`), h('span', { class: 'muted' }, ` ${CHAR_BY_ID[d.a].name.split(' ')[0]} + ${CHAR_BY_ID[d.b].name.split(' ')[0]}`))),
+    );
     const classes = new Set(s.team.filter(Boolean).map((id) => CHAR_BY_ID[id!].cls));
     const missing = (['tank', 'heal'] as const).filter((c) => !classes.has(c)).map((c) => CLASS_LABEL[c]);
     hint.textContent = missing.length

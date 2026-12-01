@@ -1,12 +1,15 @@
 import { CHARS_BY_RARITY } from '../../data/characters';
+import { sfx, vibrate, type Sfx } from '../../audio/sound';
+import { featured, FEATURED_SHARE } from '../../game/featured';
 import { PITY_SR, PITY_UR, pull, PULL_COST, RATES, SOFT_PITY_UR, urChance, type PullResult } from '../../game/gacha';
 import { track } from '../../game/quests';
 import { store } from '../../game/store';
-import { RARITIES, type Rarity } from '../../game/types';
+import { RARITIES } from '../../game/types';
 import { openDialog } from '../dialog';
-import { fmt, h } from '../dom';
+import { fmt, fmtDuration, h } from '../dom';
 import { crystalIcon } from '../icons';
 import { portrait, rarityTag } from '../portrait';
+import { presentHeroes } from '../scene';
 import type { View } from '../view';
 
 const pct = (x: number, d = 1) => `${(x * 100).toLocaleString('fr-FR', { maximumFractionDigits: d })} %`;
@@ -38,6 +41,7 @@ function showRates() {
       h('li', {}, `À partir du ${SOFT_PITY_UR}e tirage sans UR, la chance d’UR augmente de 6 points à chaque tirage.`),
       h('li', {}, `Un UR est garanti au plus tard au ${PITY_UR}e tirage.`),
       h('li', {}, 'Doublon : le héros gagne un niveau d’éveil (★), jusqu’à 5. Au-delà, il est converti en cristaux.'),
+      h('li', {}, `Héros à la une : quand un UR ou un SSR tombe, il a ${Math.round(FEATURED_SHARE * 100)} % de chances d’être le héros à la une de cette rareté. La bannière change chaque lundi.`),
     ),
   ]);
 }
@@ -69,14 +73,25 @@ function showResults(results: PullResult[], again: () => void) {
     ),
   );
 
+  // Présage : pour un UR, le portail fait parfois croire à un SSR (doré) avant de virer à l'arc-en-ciel
+  const fakeOut = best === 'UR' && Math.random() < 0.5;
+  const shownFirst = fakeOut ? 'SSR' : best;
+
   // Portail : il se charge à la couleur de la meilleure rareté, puis s'ouvre sur les cartes
   let revealed = false;
   let timer = 0;
+  let teaseTimer = 0;
   const reveal = () => {
     if (revealed) return;
     revealed = true;
     clearTimeout(timer);
+    clearTimeout(teaseTimer);
+    dialog.classList.remove(`best-${shownFirst}`);
+    dialog.classList.add(`best-${best}`);
     dialog.classList.replace('phase-portal', 'phase-reveal');
+    sfx(`reveal-${best}` as Sfx);
+    if (best === 'UR') vibrate([40, 60, 140]);
+    else if (best === 'SSR') vibrate(80);
   };
   const portal = h(
     'button',
@@ -104,19 +119,49 @@ function showResults(results: PullResult[], again: () => void) {
             type: 'button',
             disabled: !canAgain,
             onclick: () => {
-              dialog.close();
-              again();
+              // Présente quand même les nouveaux héros avant de relancer
+              if (intros.length) {
+                skipIntros = true;
+                dialog.close();
+                presentHeroes(intros, again);
+              } else {
+                dialog.close();
+                again();
+              }
             },
           },
           `Encore ×${results.length}`,
         ),
       ),
     ],
-    `summon-result best-${best} ${reduceMotion.matches ? 'phase-reveal' : 'phase-portal'}`,
+    `summon-result best-${shownFirst} ${reduceMotion.matches ? 'phase-reveal' : 'phase-portal'}`,
   );
-  if (!reduceMotion.matches) timer = window.setTimeout(reveal, best === 'UR' || best === 'SSR' ? 1700 : 1200);
-  dialog.addEventListener('close', () => clearTimeout(timer));
+  if (reduceMotion.matches) reveal();
+  else {
+    sfx('summon');
+    if (fakeOut) {
+      // Le doré se fissure et passe à l'arc-en-ciel
+      teaseTimer = window.setTimeout(() => {
+        dialog.classList.replace('best-SSR', 'best-UR');
+        dialog.querySelector('.orb')?.animate([{ transform: 'scale(1.35)', filter: 'brightness(2)' }, { transform: 'none', filter: 'none' }], { duration: 450, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+        sfx('ult');
+        vibrate(30);
+      }, 1500);
+    }
+    timer = window.setTimeout(reveal, fakeOut ? 2400 : best === 'UR' || best === 'SSR' ? 1700 : 1200);
+  }
+  // Après les résultats : présentation des nouveaux SSR et UR
+  const intros = results.filter((r) => r.isNew && (r.def.rarity === 'SSR' || r.def.rarity === 'UR')).map((r) => r.def.id);
+  dialog.addEventListener('close', () => {
+    clearTimeout(timer);
+    clearTimeout(teaseTimer);
+    if (intros.length && !skipIntros) presentHeroes(intros);
+    skipIntros = false;
+  });
 }
+
+/** « Encore ×10 » enchaîne directement : les présentations attendent la prochaine fermeture */
+let skipIntros = false;
 
 export function summonView(): View {
   const info = h('div', { class: 'pity' });
@@ -133,7 +178,10 @@ export function summonView(): View {
     showResults(results, () => doPull(n));
   }
 
-  const featured = (['UR'] as Rarity[]).flatMap((r) => CHARS_BY_RARITY[r]).slice(0, 3);
+  // Bannière de la semaine : l'UR à la une au centre, le SSR à la une et un autre UR autour
+  const fe = featured();
+  const otherUr = CHARS_BY_RARITY.UR.find((c) => c.id !== fe.ur.id)!;
+  const endsIn = h('span', { class: 'banner-timer' });
 
   const el = h(
     'section',
@@ -142,8 +190,15 @@ export function summonView(): View {
     h(
       'div',
       { class: 'banner' },
-      h('div', { class: 'banner-faces' }, ...featured.map((d) => portrait(d, 'lg'))),
-      h('div', { class: 'banner-text' }, h('h2', {}, 'Étoiles de Kizuna'), h('p', {}, 'Bannière permanente · tous les héros disponibles')),
+      h('span', { class: 'banner-tag' }, 'À LA UNE'),
+      h('div', { class: 'banner-faces' }, portrait(fe.ssr, 'lg'), portrait(fe.ur, 'lg'), portrait(otherUr, 'lg')),
+      h(
+        'div',
+        { class: 'banner-text' },
+        h('h2', {}, `${fe.ur.name.split(' ')[0]} & ${fe.ssr.name.split(' ')[0]}`),
+        h('p', {}, `Taux augmenté : ${fe.ur.name} (UR) et ${fe.ssr.name} (SSR)`),
+        endsIn,
+      ),
     ),
     info,
     h('div', { class: 'pull-buttons' }, btn1, btn10),
@@ -163,6 +218,7 @@ export function summonView(): View {
     btn10.replaceChildren('Invoquer ×10', h('span', { class: 'cost' }, crystalIcon(), fmt(PULL_COST * 10)));
     btn1.disabled = s.crystals < PULL_COST;
     btn10.disabled = s.crystals < PULL_COST * 10;
+    endsIn.textContent = `Change dans ${fmtDuration(fe.endsAt - Date.now())}`;
   }
 
   render();

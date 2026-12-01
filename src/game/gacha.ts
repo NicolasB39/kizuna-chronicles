@@ -1,4 +1,5 @@
 import { CHARS_BY_RARITY } from '../data/characters';
+import { featured, FEATURED_SHARE } from './featured';
 import { MAX_STARS } from './stats';
 import type { CharacterDef, GameState, Rarity } from './types';
 
@@ -51,7 +52,16 @@ export function pull(state: GameState, count: number, rand: () => number = Math.
     state.pity.sinceSR = rarity === 'R' ? state.pity.sinceSR + 1 : 0;
 
     const pool = CHARS_BY_RARITY[rarity];
-    const def = pool[Math.floor(rand() * pool.length)];
+    // Héros à la une : une chance sur deux quand un UR ou un SSR tombe
+    const fe = featured();
+    const def =
+      rarity === 'UR' && rand() < FEATURED_SHARE
+        ? fe.ur
+        : rarity === 'SSR' && rand() < FEATURED_SHARE
+          ? fe.ssr
+          : pool[Math.floor(rand() * pool.length)];
+    if (rarity === 'UR') state.stats.urPulls++;
+    if (rarity === 'SSR') state.stats.ssrPulls++;
     const owned = state.heroes[def.id];
     if (!owned) {
       state.heroes[def.id] = { id: def.id, level: 1, stars: 0 };

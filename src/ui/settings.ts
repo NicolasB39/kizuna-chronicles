@@ -1,3 +1,4 @@
+import { syncMusic } from '../audio/sound';
 import { restartBattle } from '../game/runner';
 import { defaultState, store } from '../game/store';
 import { fetchRemote, isConfigured, loadConfig, pullRemote, push, RemoteNewerError, saveConfig } from '../save/github';
@@ -94,7 +95,44 @@ export function openSettings() {
     toast('Nouvelle partie commencée');
   };
 
+  // ---------- Jeu : nom, son, vibrations, notifications ----------
+  const s = store.s;
+  const nameInput = h('input', { value: s.playerName, maxlength: 20, autocomplete: 'nickname', enterkeyhint: 'done' });
+  nameInput.addEventListener('change', () => {
+    store.s.playerName = nameInput.value.trim().slice(0, 20) || 'Invocateur';
+    store.commit();
+  });
+  const toggle = (key: keyof typeof s.settings, label: string, onChange?: (on: boolean) => void) => {
+    const input = h('input', { type: 'checkbox', checked: s.settings[key] });
+    input.addEventListener('change', () => {
+      store.s.settings[key] = input.checked;
+      store.commit();
+      onChange?.(input.checked);
+    });
+    return h('label', { class: 'check' }, input, h('span', {}, label));
+  };
+  const notifyNote = h('small', { class: 'muted' });
+  const notifyToggle = toggle('notify', 'Notifications (coffre plein, expédition terminée)', async (on) => {
+    if (!on) return;
+    if (!('Notification' in window)) {
+      notifyNote.textContent = 'Ce navigateur ne gère pas les notifications.';
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    notifyNote.textContent =
+      perm === 'granted'
+        ? 'Activées. Elles arrivent quand l’appli est en arrière-plan ; si elle est complètement fermée, Android peut les retarder.'
+        : 'Autorisation refusée : active-la dans les réglages du navigateur.';
+  });
+
   openDialog('Réglages', [
+    h('h2', {}, 'Jeu'),
+    field('Ton nom', nameInput),
+    toggle('sfx', 'Effets sonores'),
+    toggle('music', 'Musique d’ambiance', () => syncMusic()),
+    toggle('vibrate', 'Vibrations'),
+    notifyToggle,
+    notifyNote,
     h('h2', {}, 'Sauvegarde GitHub'),
     h(
       'p',

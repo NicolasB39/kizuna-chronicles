@@ -1,25 +1,35 @@
-// Police arrondie, sous-ensemble latin seulement (léger, embarqué pour le hors-ligne)
-import '@fontsource/m-plus-rounded-1c/latin-500.css';
-import '@fontsource/m-plus-rounded-1c/latin-700.css';
-import '@fontsource/m-plus-rounded-1c/latin-800.css';
+// Police Plus Jakarta Sans, sous-ensemble latin (embarquée pour le hors-ligne)
+import '@fontsource/plus-jakarta-sans/latin-400.css';
+import '@fontsource/plus-jakarta-sans/latin-600.css';
+import '@fontsource/plus-jakarta-sans/latin-700.css';
+import '@fontsource/plus-jakarta-sans/latin-800.css';
 import './style.css';
-import { claimIdle, idlePending } from './game/idle';
+import { CHAR_BY_ID } from './data/characters';
+import { chapterScene } from './data/lines';
+import { initAudio, setMusicChapter } from './audio/sound';
+import { claimableAchievements } from './game/achievements';
+import { doneCount, ensureExpeditions, expeditionDone } from './game/expeditions';
+import { claimIdle, IDLE_CAP_MS, idlePending } from './game/idle';
 import { claimableCount, track } from './game/quests';
 import { startRunner } from './game/runner';
+import { stageInfo } from './game/stages';
 import { store } from './game/store';
 import { startAutoSync } from './save/github';
 import { openDialog, toast } from './ui/dialog';
 import { fmt, fmtDuration, h } from './ui/dom';
 import { crystalIcon, goldIcon, icon, type IconName } from './ui/icons';
+import { playScene } from './ui/scene';
 import { openSettings } from './ui/settings';
 import type { Ctx, Tab, View } from './ui/view';
 import { combatView } from './ui/views/combat';
 import { heroesView } from './ui/views/heroes';
+import { homeHeroId, homeView } from './ui/views/home';
 import { questsView } from './ui/views/quests';
 import { summonView } from './ui/views/summon';
 import { teamView } from './ui/views/team';
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: 'home', label: 'Accueil', icon: 'home' },
   { id: 'combat', label: 'Combat', icon: 'combat' },
   { id: 'summon', label: 'Invoquer', icon: 'summon' },
   { id: 'heroes', label: 'Héros', icon: 'heroes' },
@@ -87,7 +97,7 @@ let currentView: View | null = null;
 
 function mount(tab: Tab) {
   currentView?.destroy?.();
-  const make = { combat: () => combatView(ctx), summon: summonView, heroes: heroesView, team: teamView, quests: questsView }[tab];
+  const make = { home: () => homeView(ctx), combat: () => combatView(ctx), summon: summonView, heroes: heroesView, team: teamView, quests: questsView }[tab];
   currentView = make();
   main.replaceChildren(currentView.el);
   main.scrollTop = 0;
@@ -124,16 +134,80 @@ function renderHeader() {
   if (s.crystals > prevCrystals) bump(crystalEl);
   prevGold = s.gold;
   prevCrystals = s.crystals;
-  const n = claimableCount(s);
+  const n = pendingCount();
   questBadge.hidden = n === 0;
   questBadge.textContent = String(n);
+  updateAppBadge(n);
+  setMusicChapter(stageInfo(s.stage).chapter);
+  maybeStory();
 }
 
+/** Récompenses en attente : quêtes, succès, expéditions terminées */
+function pendingCount() {
+  const s = store.s;
+  ensureExpeditions(s);
+  return claimableCount(s) + claimableAchievements(s) + doneCount(s);
+}
+
+/** Pastille sur l'icône de l'appli installée (Android, ordinateur) */
+function updateAppBadge(n: number) {
+  const full = idlePending(store.s).full ? 1 : 0;
+  const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+  if (!nav.setAppBadge) return;
+  void (n + full > 0 ? nav.setAppBadge(n + full) : nav.clearAppBadge?.())?.catch(() => {});
+}
+
+/** Scène d'histoire au début de chaque nouveau chapitre (une seule fois) */
+let storyOpen = false;
+function maybeStory() {
+  const s = store.s;
+  const { chapter } = stageInfo(s.stage);
+  const key = `ch-${chapter}`;
+  if (storyOpen || s.seen.includes(key) || (currentTab !== 'home' && currentTab !== 'combat')) return;
+  if (document.querySelector('dialog[open]')) return;
+  storyOpen = true;
+  playScene(`Chapitre ${chapter}`, CHAR_BY_ID[homeHeroId()], chapterScene(chapter), () => {
+    storyOpen = false;
+    if (!store.s.seen.includes(key)) store.s.seen.push(key);
+    store.commit();
+  });
+}
+
+/**
+ * Notifications (si activées) : quand l'appli passe en arrière-plan, on programme un rappel
+ * pour le coffre plein et les expéditions. Sans serveur de push, le navigateur peut les
+ * retarder ou les ignorer si l'appli est complètement fermée.
+ */
+let notifyTimers: number[] = [];
+function scheduleNotifications() {
+  notifyTimers.forEach(clearTimeout);
+  notifyTimers = [];
+  const s = store.s;
+  if (!s.settings.notify || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const show = (title: string, body: string) =>
+    navigator.serviceWorker?.ready.then((r) => r.showNotification(title, { body, icon: `${import.meta.env.BASE_URL}pwa-192x192.png`, tag: title }));
+  const chestIn = s.idleClaimedAt + IDLE_CAP_MS - Date.now();
+  if (chestIn > 0) notifyTimers.push(window.setTimeout(() => show('Coffre plein', 'Ton équipe a rempli le coffre de patrouille.'), chestIn));
+  for (const e of s.expeditions.list) {
+    if (!e.heroes.length || e.claimed) continue;
+    const left = e.start + e.dur - Date.now();
+    if (left > 0 && !expeditionDone(e)) notifyTimers.push(window.setTimeout(() => show('Expédition terminée', `« ${e.name} » est de retour.`), left));
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') scheduleNotifications();
+  else {
+    notifyTimers.forEach(clearTimeout);
+    notifyTimers = [];
+  }
+});
+
 store.subscribe(renderHeader);
-renderHeader();
-go('combat');
+initAudio();
+go('home');
 startRunner();
 startAutoSync((e) => toast(`Synchro GitHub : ${e.message}`, 'error'));
+setInterval(renderHeader, 60_000);
 
 // Gains pendant l'absence
 const away = idlePending(store.s);
@@ -161,4 +235,7 @@ if (away.elapsed > 5 * 60_000 && (away.gold || away.crystals)) {
       ),
     ),
   ]);
+  // La scène d'histoire éventuelle attend la fermeture de ce message
+  dialog.addEventListener('close', () => setTimeout(maybeStory, 300));
 }
+renderHeader();

@@ -22,6 +22,11 @@ export function hasImage(id: string) {
   return id in IMAGES;
 }
 
+/** URL de l'illustration d'un héros, ou null s'il n'en a pas encore */
+export function heroImage(id: string): string | null {
+  return IMAGES[id] ?? null;
+}
+
 function initials(name: string) {
   return name
     .split(' ')

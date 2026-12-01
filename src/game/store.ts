@@ -20,6 +20,14 @@ export function defaultState(now = Date.now()): GameState {
     daily: { date: todayKey(), counters: { login: 1 }, claimed: [] },
     speed: 1,
     auto: true,
+    playerName: 'Invocateur',
+    favorite: null,
+    bonds: {},
+    seen: [],
+    expeditions: { date: '', list: [] },
+    achievements: [],
+    stats: { urPulls: 0, ssrPulls: 0, wins: 0, bossWins: 0, maxCombo: 0, expeditions: 0 },
+    settings: { sfx: true, music: false, vibrate: true, notify: false },
   };
 }
 
@@ -27,7 +35,11 @@ export function defaultState(now = Date.now()): GameState {
 export function normalize(raw: unknown): GameState {
   if (!raw || typeof raw !== 'object' || (raw as GameState).v !== 1) throw new Error('Sauvegarde invalide');
   const r = raw as Partial<GameState>;
-  const s: GameState = { ...defaultState(), ...r };
+  const def = defaultState();
+  const s: GameState = { ...def, ...r };
+  s.stats = { ...def.stats, ...r.stats };
+  s.settings = { ...def.settings, ...r.settings };
+  if (s.favorite && !(s.favorite in CHAR_BY_ID)) s.favorite = null;
   // Anciennes sauvegardes sans réserve de coffre : tout le temps écoulé reste à compter
   if (r.idleBankedAt === undefined) s.idleBankedAt = s.idleClaimedAt;
   // Héros disparus du roster (personnage renommé ou supprimé) : on les retire
