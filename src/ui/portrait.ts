@@ -30,14 +30,26 @@ function initials(name: string) {
     .slice(0, 2);
 }
 
+/** Silhouette de buste style anime, utilisée tant qu'aucune illustration n'est fournie */
+const SILHOUETTE =
+  '<svg class="silhouette" viewBox="0 0 60 80" aria-hidden="true"><path d="M30 10c-11 0-17 8-17 18 0 6 2 10 2 15-3 3-4 7-3 10 3-2 5-3 7-3 2 4 6 7 11 7s9-3 11-7c2 0 4 1 7 3 1-3 0-7-3-10 0-5 2-9 2-15 0-10-6-18-17-18z"/><path d="M8 80c1-12 9-17 16-19l6 6 6-6c7 2 15 7 16 19z"/></svg>';
+
 export function portrait(def: CharacterDef, size: 'sm' | 'md' | 'lg' = 'md', owned = true) {
   const img = IMAGES[def.id];
-  return h(
+  const el = h(
     'div',
-    { class: `portrait ${size} rar-${def.rarity} cls-${def.cls}${owned ? '' : ' locked'}` },
-    img ? h('img', { src: img, alt: '', loading: 'lazy', decoding: 'async' }) : h('span', { class: 'initials' }, initials(def.name)),
-    h('span', { class: 'cls-badge' }, classIcon(def.cls)),
+    { class: `portrait ${size} rar-${def.rarity} cls-${def.cls}${owned ? '' : ' locked'}${img ? ' has-img' : ''}` },
   );
+  if (img) {
+    el.append(h('img', { src: img, alt: '', loading: 'lazy', decoding: 'async' }));
+  } else {
+    const t = document.createElement('template');
+    t.innerHTML = SILHOUETTE;
+    el.append(t.content.firstElementChild!, h('span', { class: 'initials' }, initials(def.name)));
+  }
+  if (size !== 'sm') el.append(h('span', { class: 'rar-corner' }, def.rarity));
+  el.append(h('span', { class: 'cls-badge' }, classIcon(def.cls)), h('span', { class: 'sheen', 'aria-hidden': 'true' }));
+  return el;
 }
 
 export function rarityTag(r: string) {

@@ -1,3 +1,7 @@
+// Police arrondie, sous-ensemble latin seulement (léger, embarqué pour le hors-ligne)
+import '@fontsource/m-plus-rounded-1c/latin-500.css';
+import '@fontsource/m-plus-rounded-1c/latin-700.css';
+import '@fontsource/m-plus-rounded-1c/latin-800.css';
 import './style.css';
 import { claimIdle, idlePending } from './game/idle';
 import { claimableCount, track } from './game/quests';
@@ -29,11 +33,32 @@ const main = h('main', { id: 'view', tabindex: -1 });
 const tabButtons = new Map<Tab, HTMLButtonElement>();
 const questBadge = h('span', { class: 'badge', hidden: true });
 
+/** Ciel étoilé : trois couches d'étoiles générées une fois, qui dérivent lentement (CSS) */
+function makeSky() {
+  const W = 1200;
+  const H = 1400;
+  const layer = (n: number, size: number, alpha: number, cls: string) => {
+    const stars = Array.from({ length: n }, () => {
+      const x = Math.round(Math.random() * W);
+      const y = Math.round(Math.random() * H);
+      const tint = Math.random() < 0.2 ? '255,190,225' : Math.random() < 0.3 ? '190,215,255' : '255,255,255';
+      return `${x}px ${y}px 0 ${size}px rgba(${tint},${(alpha * (0.5 + Math.random() * 0.5)).toFixed(2)})`;
+    });
+    return h('div', { class: `stars ${cls}`, style: `--stars:${stars.join(',')}` });
+  };
+  return h('div', { class: 'sky', 'aria-hidden': 'true' }, h('div', { class: 'nebula' }), layer(140, 0, 0.7, 's1'), layer(60, 0.6, 0.85, 's2'), layer(22, 1, 1, 's3'));
+}
+
 const header = h(
   'header',
   { class: 'topbar' },
-  h('span', { class: 'brand' }, 'Kizuna'),
-  h('div', { class: 'wallet' }, h('span', { class: 'cur-line', 'aria-label': 'Or' }, goldIcon(), goldEl), h('span', { class: 'cur-line', 'aria-label': 'Cristaux' }, crystalIcon(), crystalEl)),
+  h('span', { class: 'brand' }, h('img', { src: `${import.meta.env.BASE_URL}logo.svg`, alt: '', width: 28, height: 28 }), h('span', {}, 'Kizuna')),
+  h(
+    'div',
+    { class: 'wallet' },
+    h('span', { class: 'pill-cur', 'aria-label': 'Or' }, goldIcon(), goldEl),
+    h('span', { class: 'pill-cur', 'aria-label': 'Cristaux' }, crystalIcon(), crystalEl),
+  ),
   h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Réglages', onclick: openSettings }, icon('gear')),
 );
 
@@ -44,7 +69,7 @@ const nav = h(
     const b = h(
       'button',
       { type: 'button', onclick: () => go(t.id) },
-      icon(t.icon),
+      h('span', { class: 'tab-icon' }, icon(t.icon)),
       h('span', {}, t.label),
       t.id === 'quests' ? questBadge : null,
     );
@@ -53,6 +78,7 @@ const nav = h(
   }),
 );
 
+document.body.prepend(makeSky());
 document.getElementById('app')!.append(header, main, nav);
 
 const ctx: Ctx = { go };

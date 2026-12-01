@@ -13,6 +13,9 @@ import type { Ctx, View } from '../view';
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
+/** Un décor par chapitre, en boucle (couleurs et reliefs définis dans style.css) */
+const SCENES = ['Forêt de bambous', 'Temple au crépuscule', 'Cols enneigés', 'Cratère ardent', 'Cité nocturne'];
+
 function enemyHue(name: string) {
   let x = 0;
   for (const ch of name) x = (x * 31 + ch.charCodeAt(0)) % 360;
@@ -36,10 +39,12 @@ function unitEl(u: Unit) {
 
 export function combatView(ctx: Ctx): View {
   const title = h('h1', { tabindex: -1 });
+  const sceneName = h('p', { class: 'scene-name' });
   const bossBadge = h('span', { class: 'boss-badge', hidden: true }, 'BOSS');
   const speedBtn = h('button', {
-    class: 'btn small',
+    class: 'btn small speed-btn',
     type: 'button',
+    'aria-label': 'Vitesse du combat',
     onclick: () => {
       store.s.speed = store.s.speed === 1 ? 2 : 1;
       store.commit();
@@ -49,7 +54,8 @@ export function combatView(ctx: Ctx): View {
   const alliesRow = h('div', { class: 'row allies' });
   const banner = h('div', { class: 'arena-banner', 'aria-live': 'polite' });
   const timer = h('div', { class: 'battle-timer' }, h('i'));
-  const arena = h('div', { class: 'arena' }, enemiesRow, banner, alliesRow, timer);
+  const ultBanner = h('div', { class: 'ult-banner', 'aria-hidden': 'true' });
+  const arena = h('div', { class: 'arena' }, enemiesRow, banner, alliesRow, timer, ultBanner);
 
   const chestInfo = h('div', { class: 'chest-info' });
   const chestBar = h('div', { class: 'bar chest-bar' }, h('i'));
@@ -86,7 +92,7 @@ export function combatView(ctx: Ctx): View {
   const el = h(
     'section',
     { class: 'view combat' },
-    h('header', { class: 'view-head' }, h('div', { class: 'stage-title' }, title, bossBadge), speedBtn),
+    h('header', { class: 'view-head' }, h('div', {}, h('div', { class: 'stage-title' }, title, bossBadge), sceneName), speedBtn),
     arena,
     empty,
     chest,
@@ -136,16 +142,28 @@ export function combatView(ctx: Ctx): View {
       n.classList.toggle('buffed', u.buffUntil > b.time);
     }
     (timer.firstChild as HTMLElement).style.width = `${100 - (b.time / TIME_LIMIT) * 100}%`;
+    let shake = false;
     for (const e of events) {
-      if (e.t === 'hit') float(e.target, fmt(e.amount), e.crit ? 'dmg crit' : 'dmg');
-      else if (e.t === 'heal' && e.amount > 0) float(e.target, `+${fmt(e.amount)}`, 'heal');
-      else if (e.t === 'ult') float(e.src, e.name, 'ult');
-      else if (e.t === 'status') float(e.target, e.text, 'status');
+      if (e.t === 'hit') {
+        float(e.target, fmt(e.amount), e.crit ? 'dmg crit' : 'dmg');
+        nodes.get(e.target)?.querySelector('.portrait, .enemy-face')?.animate([{ filter: 'brightness(2.4)' }, { filter: 'none' }], { duration: 180, easing: 'ease-out' });
+        if (e.crit) shake = true;
+      } else if (e.t === 'heal' && e.amount > 0) float(e.target, `+${fmt(e.amount)}`, 'heal');
+      else if (e.t === 'ult') {
+        const u = b.units.find((x) => x.uid === e.src);
+        showUlt(u?.side === 'ally' ? `${u.name.split(' ')[0]} · ${e.name}` : e.name, u?.side ?? 'ally');
+      } else if (e.t === 'status') float(e.target, e.text, 'status');
       else if (e.t === 'act' && !reduceMotion.matches) {
         const n = nodes.get(e.src);
         const dy = e.src.startsWith('a') ? -8 : 8;
         n?.animate([{ transform: 'none' }, { transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
       }
+    }
+    if (shake && !reduceMotion.matches) {
+      arena.animate(
+        [{ transform: 'none' }, { transform: 'translate(-3px, 1px)' }, { transform: 'translate(3px, -1px)' }, { transform: 'translate(-2px, 0)' }, { transform: 'none' }],
+        { duration: 220, easing: 'ease-out' },
+      );
     }
     if (b.result && lastOutcome && !banner.textContent) {
       banner.className = `arena-banner show ${lastOutcome.result}`;
@@ -156,12 +174,32 @@ export function combatView(ctx: Ctx): View {
     }
   }
 
+  /** Bandeau qui traverse l'arène quand un ultime part */
+  function showUlt(text: string, side: 'ally' | 'enemy') {
+    ultBanner.textContent = text;
+    ultBanner.dataset.side = side;
+    ultBanner.getAnimations().forEach((a) => a.cancel());
+    const move = reduceMotion.matches ? ['0', '0', '0'] : ['-24px', '0', '12px'];
+    ultBanner.animate(
+      [
+        { opacity: 0, transform: `translate(${move[0]}, -50%)` },
+        { opacity: 1, transform: `translate(${move[1]}, -50%)`, offset: 0.18 },
+        { opacity: 1, transform: `translate(${move[1]}, -50%)`, offset: 0.75 },
+        { opacity: 0, transform: `translate(${move[2]}, -50%)` },
+      ],
+      { duration: 1100, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+    );
+  }
+
   function renderStatic() {
     const s = store.s;
     const info = stageInfo(s.stage);
+    const scene = (info.chapter - 1) % SCENES.length;
+    arena.dataset.scene = String(scene);
+    sceneName.textContent = SCENES[scene];
     title.textContent = `Chapitre ${info.chapter} · Étape ${info.index}/10`;
     bossBadge.hidden = !info.boss;
-    speedBtn.textContent = `Vitesse ×${s.speed}`;
+    speedBtn.textContent = `▶ ×${s.speed}`;
     speedBtn.setAttribute('aria-pressed', String(s.speed === 2));
     renderChest();
   }

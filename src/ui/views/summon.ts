@@ -42,25 +42,56 @@ function showRates() {
   ]);
 }
 
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
 function showResults(results: PullResult[], again: () => void) {
-  const best = results.reduce((a, r) => Math.max(a, RARITIES.indexOf(r.def.rarity)), 0);
+  const best = RARITIES[results.reduce((a, r) => Math.max(a, RARITIES.indexOf(r.def.rarity)), 0)];
   const cards = results.map((r, i) =>
     h(
       'li',
       { class: `pull-card rar-${r.def.rarity}`, style: `--i:${i}` },
-      portrait(r.def, 'md'),
-      h('span', { class: 'pull-name' }, r.def.name.split(' ')[0]),
-      r.isNew
-        ? h('span', { class: 'pill new' }, 'NOUVEAU')
-        : r.refund
-          ? h('span', { class: 'pill' }, `+${r.refund} cristaux`)
-          : h('span', { class: 'pill awaken' }, `Éveil ★${r.stars}`),
+      h(
+        'div',
+        { class: 'flip' },
+        h('div', { class: 'face back', 'aria-hidden': 'true' }, h('span', { class: 'back-star' }, '✦')),
+        h(
+          'div',
+          { class: 'face front' },
+          portrait(r.def, 'md'),
+          h('span', { class: 'pull-name' }, r.def.name.split(' ')[0]),
+          r.isNew
+            ? h('span', { class: 'pill new' }, 'NOUVEAU')
+            : r.refund
+              ? h('span', { class: 'pill' }, `+${r.refund} cristaux`)
+              : h('span', { class: 'pill awaken' }, `Éveil ★${r.stars}`),
+        ),
+      ),
     ),
   );
+
+  // Portail : il se charge à la couleur de la meilleure rareté, puis s'ouvre sur les cartes
+  let revealed = false;
+  let timer = 0;
+  const reveal = () => {
+    if (revealed) return;
+    revealed = true;
+    clearTimeout(timer);
+    dialog.classList.replace('phase-portal', 'phase-reveal');
+  };
+  const portal = h(
+    'button',
+    { class: 'portal', type: 'button', 'aria-label': 'Passer l’animation', onclick: reveal },
+    h('span', { class: 'ring r1' }),
+    h('span', { class: 'ring r2' }),
+    h('span', { class: 'orb' }),
+    h('span', { class: 'portal-hint' }, 'Touchez pour révéler'),
+  );
+
   const canAgain = store.s.crystals >= PULL_COST * results.length;
   const { dialog } = openDialog(
     results.length > 1 ? 'Invocation ×10' : 'Invocation',
     [
+      portal,
       h('ul', { class: `pull-grid n${results.length}` }, ...cards),
       h(
         'div',
@@ -81,8 +112,10 @@ function showResults(results: PullResult[], again: () => void) {
         ),
       ),
     ],
-    `summon-result best-${RARITIES[best]}`,
+    `summon-result best-${best} ${reduceMotion.matches ? 'phase-reveal' : 'phase-portal'}`,
   );
+  if (!reduceMotion.matches) timer = window.setTimeout(reveal, best === 'UR' || best === 'SSR' ? 1700 : 1200);
+  dialog.addEventListener('close', () => clearTimeout(timer));
 }
 
 export function summonView(): View {
