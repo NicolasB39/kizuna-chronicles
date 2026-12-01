@@ -27,7 +27,7 @@ export function defaultState(now = Date.now()): GameState {
     expeditions: { date: '', list: [] },
     achievements: [],
     stats: { urPulls: 0, ssrPulls: 0, wins: 0, bossWins: 0, maxCombo: 0, expeditions: 0 },
-    settings: { sfx: true, music: false, vibrate: true, notify: false },
+    settings: { sfx: true, music: false, vibrate: true, notify: false, fullMotion: true },
   };
 }
 

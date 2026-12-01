@@ -63,7 +63,7 @@ export interface GameState {
   /** Succès dont la récompense a été récupérée */
   achievements: string[];
   stats: { urPulls: number; ssrPulls: number; wins: number; bossWins: number; maxCombo: number; expeditions: number };
-  settings: { sfx: boolean; music: boolean; vibrate: boolean; notify: boolean };
+  settings: { sfx: boolean; music: boolean; vibrate: boolean; notify: boolean; fullMotion: boolean };
 }
 
 export interface Expedition {

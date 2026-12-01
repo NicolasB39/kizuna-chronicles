@@ -18,6 +18,7 @@ import { startAutoSync } from './save/github';
 import { openDialog, toast } from './ui/dialog';
 import { fmt, fmtDuration, h } from './ui/dom';
 import { crystalIcon, goldIcon, icon, type IconName } from './ui/icons';
+import { applyMotion, reducedMotion } from './ui/motion';
 import { playScene } from './ui/scene';
 import { openSettings } from './ui/settings';
 import type { Ctx, Tab, View } from './ui/view';
@@ -109,7 +110,7 @@ function go(tab: Tab) {
   const first = currentTab === null;
   currentTab = tab;
   const focusHeading = () => (main.querySelector('h1') as HTMLElement | null)?.focus({ preventScroll: true });
-  if (first || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (first || !document.startViewTransition || reducedMotion()) {
     mount(tab);
     if (!first) focusHeading();
     return;
@@ -122,7 +123,7 @@ let prevCrystals = store.s.crystals;
 
 /** Petite impulsion sur une monnaie qui augmente */
 function bump(el: HTMLElement) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (reducedMotion()) return;
   el.parentElement?.animate([{ transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
 }
 
@@ -203,6 +204,8 @@ document.addEventListener('visibilitychange', () => {
 });
 
 store.subscribe(renderHeader);
+store.subscribe(applyMotion);
+applyMotion();
 initAudio();
 go('home');
 startRunner();

@@ -11,10 +11,10 @@ import { store } from '../../game/store';
 import { toast } from '../dialog';
 import { fmt, fmtDuration, h, svg } from '../dom';
 import { crystalIcon, goldIcon, icon } from '../icons';
+import { reducedMotion } from '../motion';
 import { portrait } from '../portrait';
 import type { Ctx, View } from '../view';
 
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Un décor par chapitre, en boucle (couleurs et reliefs définis dans style.css) */
 const SCENES = ['Forêt de bambous', 'Temple au crépuscule', 'Cols enneigés', 'Cratère ardent', 'Cité nocturne'];
@@ -280,7 +280,7 @@ export function combatView(ctx: Ctx): View {
   function dash(src: string, target: string) {
     const s = nodes.get(src);
     const t = nodes.get(target);
-    if (!s || !t || reduceMotion.matches) return;
+    if (!s || !t || reducedMotion()) return;
     const a = center(s);
     const c = center(t);
     const k = src.startsWith('a') ? 0.62 : 0.3;
@@ -310,7 +310,7 @@ export function combatView(ctx: Ctx): View {
     if (!body) return;
     const kx = uid.startsWith('e') ? 6 : -6;
     body.animate(
-      reduceMotion.matches
+      reducedMotion()
         ? [{ filter: 'brightness(2.2)' }, { filter: 'none' }]
         : [{ filter: 'brightness(2.4)', transform: `translate(${kx}px, -2px)` }, { filter: 'none', transform: 'none' }],
       { duration: crit ? 260 : 180, easing: 'ease-out' },
@@ -318,7 +318,7 @@ export function combatView(ctx: Ctx): View {
   }
 
   function shake(strength = 3) {
-    if (reduceMotion.matches) return;
+    if (reducedMotion()) return;
     const s = strength;
     arena.animate(
       [{ transform: 'none' }, { transform: `translate(${-s}px, 1px)` }, { transform: `translate(${s}px, -1px)` }, { transform: `translate(${-s / 2}px, 0)` }, { transform: 'none' }],
@@ -331,7 +331,7 @@ export function combatView(ctx: Ctx): View {
     ultBanner.textContent = text;
     ultBanner.dataset.side = side;
     ultBanner.getAnimations().forEach((a) => a.cancel());
-    const move = reduceMotion.matches ? ['0', '0', '0'] : ['-24px', '0', '12px'];
+    const move = reducedMotion() ? ['0', '0', '0'] : ['-24px', '0', '12px'];
     ultBanner.animate(
       [
         { opacity: 0, transform: `translate(${move[0]}, -50%)` },
@@ -367,7 +367,7 @@ export function combatView(ctx: Ctx): View {
   function loot(uid: string) {
     const n = nodes.get(uid);
     const wallet = document.querySelector('.wallet');
-    if (!n || !wallet || reduceMotion.matches) return;
+    if (!n || !wallet || reducedMotion()) return;
     const from = center(n);
     const to = center(wallet);
     [goldIcon(), goldIcon(), crystalIcon()].forEach((ic, i) => {
@@ -451,7 +451,7 @@ export function combatView(ctx: Ctx): View {
   function drain(b: Battle): boolean {
     while (queue.length) {
       const e = queue.shift()!;
-      if (e.t === 'ult' && e.src === pendingCut && !reduceMotion.matches) {
+      if (e.t === 'ult' && e.src === pendingCut && !reducedMotion()) {
         pendingCut = null;
         const u = b.units.find((x) => x.uid === e.src);
         if (u) {
@@ -509,7 +509,7 @@ export function combatView(ctx: Ctx): View {
     combo.hidden = b.combo < 3;
     if (b.combo !== lastCombo) {
       comboNum.textContent = String(b.combo);
-      if (b.combo > lastCombo && b.combo >= 3 && !reduceMotion.matches) {
+      if (b.combo > lastCombo && b.combo >= 3 && !reducedMotion()) {
         combo.animate([{ transform: 'scale(1.3)' }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
       }
       lastCombo = b.combo;
@@ -574,7 +574,7 @@ export function combatView(ctx: Ctx): View {
     banner.className = 'arena-banner';
     const def = o.mvpId ? CHAR_BY_ID[o.mvpId] : null;
     const confetti = h('div', { class: 'confetti', 'aria-hidden': 'true' });
-    if (!reduceMotion.matches) {
+    if (!reducedMotion()) {
       const colors = ['#ff5fa2', '#ffcf5a', '#74c8ff', '#b98bff', '#66e6a8'];
       for (let i = 0; i < 36; i++) {
         const c = h('i');

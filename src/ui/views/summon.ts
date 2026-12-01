@@ -8,6 +8,7 @@ import { RARITIES } from '../../game/types';
 import { openDialog } from '../dialog';
 import { fmt, fmtDuration, h } from '../dom';
 import { crystalIcon } from '../icons';
+import { reducedMotion } from '../motion';
 import { portrait, rarityTag } from '../portrait';
 import { presentHeroes } from '../scene';
 import type { View } from '../view';
@@ -46,7 +47,6 @@ function showRates() {
   ]);
 }
 
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function showResults(results: PullResult[], again: () => void) {
   const best = RARITIES[results.reduce((a, r) => Math.max(a, RARITIES.indexOf(r.def.rarity)), 0)];
@@ -134,9 +134,9 @@ function showResults(results: PullResult[], again: () => void) {
         ),
       ),
     ],
-    `summon-result best-${shownFirst} ${reduceMotion.matches ? 'phase-reveal' : 'phase-portal'}`,
+    `summon-result best-${shownFirst} ${reducedMotion() ? 'phase-reveal' : 'phase-portal'}`,
   );
-  if (reduceMotion.matches) reveal();
+  if (reducedMotion()) reveal();
   else {
     sfx('summon');
     if (fakeOut) {

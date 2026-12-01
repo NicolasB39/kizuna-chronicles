@@ -943,7 +943,7 @@ button {
   --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath d='M0 100V62h18V44h22v18h14V30h28v32h16V50h24v12h18V26h30v36h12V48h26v14h20V36h24v26h14V52h22v10h18V40h26v22h16V54h20v46z'/%3E%3C/svg%3E");
 }
 
-.field {
+.arena .field {
   position: absolute;
   inset: 0;
 }
@@ -3357,20 +3357,20 @@ dialog.dlg {
   animation-duration: 160ms;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 1ms !important;
-    animation-delay: 0ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
-  }
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
-  }
+/* Animations réduites : classe posée par src/ui/motion.ts (réglage du téléphone, sauf si « Toutes les animations » est coché) */
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation-duration: 1ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+}
+
+.reduce-motion::view-transition-group(*),
+.reduce-motion::view-transition-old(*),
+.reduce-motion::view-transition-new(*) {
+  animation: none !important;
 }
 
 .scene-next:focus-visible,

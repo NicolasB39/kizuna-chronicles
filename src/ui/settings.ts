@@ -4,6 +4,7 @@ import { defaultState, store } from '../game/store';
 import { fetchRemote, isConfigured, loadConfig, pullRemote, push, RemoteNewerError, saveConfig } from '../save/github';
 import { confirmDialog, openDialog, toast } from './dialog';
 import { h } from './dom';
+import { applyMotion, systemReducesMotion } from './motion';
 
 function field(label: string, input: HTMLInputElement, help?: string) {
   return h('label', { class: 'field' }, h('span', {}, label), input, help ? h('small', { class: 'muted' }, help) : null);
@@ -133,6 +134,14 @@ export function openSettings() {
     toggle('vibrate', 'Vibrations'),
     notifyToggle,
     notifyNote,
+    toggle('fullMotion', 'Toutes les animations', applyMotion),
+    h(
+      'small',
+      { class: 'muted' },
+      systemReducesMotion()
+        ? 'Ton téléphone demande moins d’animations (accessibilité ou options pour les développeurs). Coché, le jeu les joue quand même.'
+        : 'Ton téléphone n’impose pas de limite : les animations sont jouées.',
+    ),
     h('h2', {}, 'Sauvegarde GitHub'),
     h(
       'p',

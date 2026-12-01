@@ -1,7 +1,7 @@
 import { season, timeOfDay } from '../data/lines';
 import { h } from './dom';
+import { reducedMotion } from './motion';
 
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 const SEASON_LABEL = { spring: 'Printemps', summer: 'Été', autumn: 'Automne', winter: 'Hiver' } as const;
 const TIME_LABEL = { dawn: 'Aube', day: 'Jour', dusk: 'Crépuscule', night: 'Nuit' } as const;
@@ -17,7 +17,7 @@ export function ambientLabel() {
 export function ambientLayer(count = 14) {
   const s = season();
   const layer = h('div', { class: `ambient time-${timeOfDay()} season-${s}`, 'aria-hidden': 'true' });
-  if (!reduceMotion.matches) {
+  if (!reducedMotion()) {
     for (let i = 0; i < count; i++) {
       const p = h('span', { class: 'particle' });
       p.style.setProperty('--x', `${Math.round(Math.random() * 100)}%`);
@@ -42,7 +42,7 @@ export function refreshAmbient(layer: HTMLElement) {
  */
 export function makeAlive(el: HTMLElement): () => void {
   el.classList.add('alive');
-  if (reduceMotion.matches) return () => {};
+  if (reducedMotion()) return () => {};
   const set = (x: number, y: number) => {
     el.style.setProperty('--tx', `${(x * 8).toFixed(1)}px`);
     el.style.setProperty('--ty', `${(y * 6).toFixed(1)}px`);
