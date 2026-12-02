@@ -549,8 +549,9 @@ export function combatView(ctx: Ctx): View {
       bossPhase.textContent = boss.enrageUntil > b.time ? `Enragé · Phase ${boss.phase}/${BOSS_PHASES}` : `Phase ${boss.phase}/${BOSS_PHASES}`;
       bossPhase.classList.toggle('rage', boss.enrageUntil > b.time);
       const ratio = boss.hp / boss.maxHp;
+      // La barre se vide de droite à gauche : le segment de droite part en premier (phase 1)
       bossSegs.forEach((seg, i) => {
-        const fill = Math.max(0, Math.min(1, (ratio - (BOSS_PHASES - 1 - i) / BOSS_PHASES) * BOSS_PHASES));
+        const fill = Math.max(0, Math.min(1, (ratio - i / BOSS_PHASES) * BOSS_PHASES));
         (seg.firstChild as HTMLElement).style.width = `${fill * 100}%`;
       });
       const broken = boss.stunUntil > b.time;
