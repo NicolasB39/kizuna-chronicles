@@ -4,7 +4,7 @@ import type { GameState } from './types';
 /** Trois étoiles par étape, chacune liée à un défi ; stockées en masque de bits (1, 2, 4) */
 export const STAR_COMBO = 8;
 export function starTimeMs(boss: boolean) {
-  return boss ? 120_000 : 60_000;
+  return boss ? 60_000 : 30_000;
 }
 
 export function starRules(boss: boolean) {

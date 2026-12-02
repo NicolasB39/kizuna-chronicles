@@ -1,3 +1,4 @@
+import { CHAR_BY_ID } from '../data/characters';
 import type { HeroClass } from './types';
 
 export type FormationId = 'shield' | 'wall' | 'assault';
@@ -32,3 +33,8 @@ export function rowOf(slot: number, f: Formation): Row {
 
 /** Ordre de placement conseillé : tanks devant, puis attaquants ; soutiens et soigneurs derrière */
 export const CLASS_ORDER: Record<HeroClass, number> = { tank: 0, atk: 1, sup: 2, heal: 3 };
+
+/** Trie des héros pour le placement : tanks, attaquants, soutiens, soigneurs */
+export function sortByRow(ids: string[]): string[] {
+  return [...ids].sort((a, b) => CLASS_ORDER[CHAR_BY_ID[a].cls] - CLASS_ORDER[CHAR_BY_ID[b].cls]);
+}

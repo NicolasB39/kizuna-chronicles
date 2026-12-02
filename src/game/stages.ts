@@ -17,10 +17,10 @@ const BOSS_NAMES = [
   'Raiju Furieux', 'Gashadokuro', 'Tengu Suprême',
 ];
 
-/** Difficulté des ennemis : 1 à l'étape 1, ~15 à l'étape 50, ~41 à l'étape 100 */
+/** Difficulté des ennemis : 1 à l'étape 1, ~15 à l'étape 50, ~63 à l'étape 100, ~160 à l'étape 150 */
 export function growth(stage: number): number {
   const x = stage - 1;
-  return 1 + 0.16 * x + 0.0025 * x * x;
+  return 1 + 0.05 * x + 0.0038 * x * x + 0.00002 * x * x * x;
 }
 
 /** Courbe des gains en or : croît un peu plus vite que la difficulté */

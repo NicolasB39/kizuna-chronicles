@@ -73,6 +73,8 @@ export interface StoryLine {
   /** 'hero' = le héros favori (ou le premier de l'équipe), 'narr' = narration */
   who: 'hero' | 'narr';
   text: string;
+  /** Choix du joueur : chaque réponse donne une réplique du héros et des points de lien */
+  choice?: { label: string; reply: string; bond: number }[];
 }
 
 const CHAPTER_SCENES: StoryLine[][] = [
@@ -80,22 +82,27 @@ const CHAPTER_SCENES: StoryLine[][] = [
     { who: 'narr', text: 'Le ciel s’est fissuré au-dessus de la forêt de bambous. Des ombres en tombent comme des gouttes d’encre.' },
     { who: 'hero', text: '{player}, tu les vois ? Ce sont des yôkai… et ils viennent vers le village.' },
     { who: 'hero', text: 'Seuls, on ne tiendra pas. Mais avec les liens que tu tisses, on peut repousser n’importe quoi.' },
+    { who: 'narr', text: 'Que réponds-tu ?', choice: [{ label: '« Je reste à tes côtés. »', reply: 'Alors… on avance ensemble. Merci, {player}.', bond: 3 }, { label: '« On va les écraser ! »', reply: 'Ha ! J’aime cet esprit. Allons-y !', bond: 2 }] },
   ],
   [
     { who: 'narr', text: 'Au temple du crépuscule, les cloches sonnent toutes seules depuis trois jours.' },
     { who: 'hero', text: 'Quelqu’un veut réveiller ce qui dort sous le temple. Il faut aller voir.' },
+    { who: 'narr', text: 'Que réponds-tu ?', choice: [{ label: '« Je passe devant. »', reply: 'Fais attention… mais je te suis.', bond: 2 }, { label: '« Restons ensemble. »', reply: 'Oui. Ensemble, rien ne peut nous arriver.', bond: 3 }] },
   ],
   [
     { who: 'narr', text: 'Les cols enneigés sont bloqués par une tempête qui ne s’arrête jamais.' },
     { who: 'hero', text: 'Couvre-toi bien, {player}. Et reste près de moi.' },
+    { who: 'narr', text: 'Que réponds-tu ?', choice: [{ label: '« Prends mon écharpe. »', reply: '… Elle est encore chaude. Merci, {player}.', bond: 3 }, { label: '« Ce n’est qu’un peu de neige ! »', reply: 'Hihi, toujours aussi courageux·se !', bond: 2 }] },
   ],
   [
     { who: 'narr', text: 'Le cratère ardent gronde. La lave dessine des symboles anciens sur la roche.' },
     { who: 'hero', text: 'Ces symboles… ce sont les mêmes que sur la fissure du ciel. Tout est lié.' },
+    { who: 'narr', text: 'Que réponds-tu ?', choice: [{ label: '« Alors on remonte la piste. »', reply: 'Oui. Et on découvrira la vérité.', bond: 2 }, { label: '« Tu avais raison depuis le début. »', reply: '… Tu le penses vraiment ? Ça me touche.', bond: 3 }] },
   ],
   [
     { who: 'narr', text: 'La cité nocturne ne dort jamais. Ses lanternes cachent des yeux qui nous observent.' },
     { who: 'hero', text: 'On approche du cœur du problème. Je le sens. Merci d’être là, {player}.' },
+    { who: 'narr', text: 'Que réponds-tu ?', choice: [{ label: '« C’est moi qui te remercie. »', reply: 'Arrête, tu vas me faire rougir… Bon, on y va ?', bond: 3 }, { label: '« On finit ça ensemble. »', reply: 'Promis. Jusqu’au bout.', bond: 3 }] },
   ],
 ];
 
@@ -195,3 +202,25 @@ export const EXPEDITION_NAMES = [
   'Chasse aux lucioles', 'Patrouille sur le col', 'Livraison au village', 'Exploration d’une grotte',
   'Pêche au lac gelé', 'Veille au phare', 'Récolte de cristaux', 'Enquête en ville',
 ];
+
+/** Toutes les répliques d'une classe pour une situation (album des héros) */
+export function classLines(def: CharacterDef, kind: LineKind, player: string): string[] {
+  return LINES[def.cls][kind].map((l) => l.replaceAll('{player}', player).replaceAll('{name}', def.name.split(' ')[0]));
+}
+
+/** Répliques débloquées par niveau de lien : accueil (1), toucher (2), ultime (3), victoire (4), K.O. (5) */
+export const LINE_UNLOCKS: { kind: LineKind; label: string; bond: number }[] = [
+  { kind: 'greet', label: 'Accueil', bond: 1 },
+  { kind: 'tap', label: 'Au toucher', bond: 2 },
+  { kind: 'ult', label: 'Ultime', bond: 3 },
+  { kind: 'win', label: 'Victoire', bond: 4 },
+  { kind: 'ko', label: 'K.O.', bond: 5 },
+];
+
+/** Une phrase sur le rôle du héros, pour sa biographie */
+export const ROLE_BIO: Record<HeroClass, string> = {
+  atk: 'Toujours en tête quand l’ennemi se montre, sa lame décide souvent de l’issue du combat.',
+  tank: 'Se place devant les autres sans hésiter, quoi qu’il en coûte.',
+  heal: 'Veille sur chacun et panse les blessures, pendant et après la bataille.',
+  sup: 'Sa présence donne du courage à toute l’équipe, même dans les pires moments.',
+};

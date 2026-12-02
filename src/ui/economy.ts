@@ -1,6 +1,9 @@
 import { sfx } from '../audio/sound';
 import { DAILY_RUNS, DUNGEONS, dungeonReward, dungeonStage, isBonusDay, runsLeft, TIERS } from '../game/dungeons';
-import { startDungeon } from '../game/runner';
+import { startArena, startDungeon } from '../game/runner';
+import { ARENA_FIGHTS, ARENA_LOSS, ensureArenaWeek, fightsLeft, rankOf, RANKS, RIVAL_LEVELS, rivals, teamPower } from '../game/arena';
+import { CHAR_BY_ID } from '../data/characters';
+import { portrait } from './portrait';
 import { buy, bought, canBuy, offers } from '../game/shop';
 import { stageInfo } from '../game/stages';
 import { store } from '../game/store';
@@ -118,6 +121,65 @@ export function openShop() {
           );
         }),
       ),
+    );
+  }
+
+  render();
+  const unsub = store.subscribe(render);
+  dialog.addEventListener('close', () => unsub());
+}
+
+/** Arène : rang de la semaine, trois rivaux à défier */
+export function openArena(go: (tab: Tab) => void) {
+  const reward = ensureArenaWeek(store.s);
+  if (reward) {
+    store.commit();
+    toast(`Récompense de la semaine (${reward.name}) : +${reward.crystals} cristaux, +${reward.shards} éclats`);
+  }
+  const { dialog, content } = openDialog('Arène', [], 'arena-dlg');
+
+  function render() {
+    const s = store.s;
+    const rank = rankOf(s.arena.points);
+    const next = RANKS.find((r) => r.min > s.arena.points);
+    const left = fightsLeft(s);
+    content.replaceChildren(
+      h(
+        'div',
+        { class: 'arena-rank', style: `--rc:${rank.color}` },
+        h('strong', {}, rank.name),
+        h('span', {}, `${s.arena.points} points`),
+        h('div', { class: 'bar' }, h('i', { style: `width:${next ? ((s.arena.points - rank.min) / (next.min - rank.min)) * 100 : 100}%` })),
+        h('small', { class: 'muted' }, next ? `${next.name} à ${next.min} points` : 'Rang maximum'),
+      ),
+      h(
+        'p',
+        { class: 'muted' },
+        `${left}/${ARENA_FIGHTS} combats aujourd’hui. Chaque lundi : ${rank.crystals} cristaux et ${rank.shards} éclats au rang ${rank.name}. Une défaite coûte ${ARENA_LOSS} points.`,
+      ),
+      ...rivals(s).map((r) =>
+        h(
+          'section',
+          { class: `rival rival-${r.difficulty}` },
+          h('div', { class: 'rival-head' }, h('strong', {}, r.name), h('span', { class: 'muted' }, `${RIVAL_LEVELS[r.difficulty].name} · Nv ${r.level} · ${fmt(r.power)}`)),
+          h('div', { class: 'rival-team' }, ...r.ids.map((id) => portrait(CHAR_BY_ID[id], 'sm'))),
+          h(
+            'button',
+            {
+              class: 'btn small primary',
+              type: 'button',
+              disabled: left <= 0,
+              onclick: () => {
+                if (!startArena(r)) return;
+                dialog.close();
+                go('combat');
+              },
+            },
+            `Défier · +${RIVAL_LEVELS[r.difficulty].points} pts`,
+          ),
+        ),
+      ),
+      h('p', { class: 'muted small' }, `Ta puissance d’équipe : ${fmt(teamPower(s))}. Les rivaux changent après chaque combat.`),
     );
   }
 

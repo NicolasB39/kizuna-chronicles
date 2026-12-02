@@ -32,8 +32,46 @@ export function playScene(title: string, hero: CharacterDef, lines: StoryLine[],
     h('button', { class: 'btn ghost small scene-skip', type: 'button', onclick: () => dialog.close() }, 'Passer'),
   );
   let i = 0;
+  // Choix en cours : on attend une réponse avant d'avancer
+  let choosing = false;
+  // Hors du bouton « Continuer » (pas de bouton dans un bouton)
+  const choices = h('div', { class: 'scene-choices', hidden: true });
+  dialog.append(choices);
+  const showChoice = (l: StoryLine) => {
+    choosing = true;
+    hint.hidden = true;
+    choices.hidden = false;
+    choices.replaceChildren(
+      ...l.choice!.map((c) =>
+        h(
+          'button',
+          {
+            class: 'btn small scene-choice',
+            type: 'button',
+            onclick: (ev: Event) => {
+              ev.stopPropagation();
+              choosing = false;
+              choices.hidden = true;
+              hint.hidden = false;
+              // La réponse rapproche du héros de la scène
+              store.s.bonds[hero.id] = (store.s.bonds[hero.id] ?? 0) + c.bond;
+              store.commit();
+              sfx('tap');
+              stage.classList.remove('dim');
+              speaker.hidden = false;
+              speaker.textContent = hero.name;
+              text.classList.remove('narr');
+              text.textContent = `${c.reply.replaceAll('{player}', store.s.playerName)}  ♥ +${c.bond}`;
+            },
+          },
+          c.label,
+        ),
+      ),
+    );
+  };
   const show = () => {
     const l = lines[i];
+    if (l.choice) showChoice(l);
     const isHero = l.who === 'hero';
     stage.classList.toggle('dim', !isHero);
     speaker.textContent = isHero ? hero.name : '';
@@ -44,6 +82,7 @@ export function playScene(title: string, hero: CharacterDef, lines: StoryLine[],
     text.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
   };
   next.addEventListener('click', () => {
+    if (choosing) return;
     sfx('tap');
     i++;
     if (i >= lines.length) dialog.close();

@@ -1,4 +1,5 @@
 import type { FormationId } from './formations';
+import type { PetId } from './pets';
 
 export type Rarity = 'R' | 'SR' | 'SSR' | 'UR';
 export type HeroClass = 'atk' | 'tank' | 'heal' | 'sup';
@@ -74,6 +75,18 @@ export interface GameState {
   achievements: string[];
   stats: { urPulls: number; ssrPulls: number; wins: number; bossWins: number; maxCombo: number; expeditions: number };
   settings: { sfx: boolean; music: boolean; vibrate: boolean; notify: boolean; fullMotion: boolean };
+  /** Familiers obtenus (niveau) et familier équipé */
+  pets: Partial<Record<PetId, number>>;
+  pet: PetId | null;
+  /** Expérience du compte et dernier niveau récompensé */
+  account: { xp: number; rewarded: number };
+  /** Titre et cadre choisis pour le profil */
+  title: string | null;
+  frame: string | null;
+  /** Arène : points de la semaine en cours, semaine (clé du lundi), dernière récompense touchée */
+  arena: { points: number; week: string; rewardedWeek: string };
+  /** Tutoriel des débuts : étapes faites, et terminé (récompense touchée) */
+  tutorial: { steps: string[]; done: boolean };
 }
 
 export interface Expedition {

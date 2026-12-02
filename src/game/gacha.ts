@@ -1,4 +1,5 @@
 import { CHARS_BY_RARITY } from '../data/characters';
+import { gainXp, XP } from './account';
 import { featured, FEATURED_SHARE } from './featured';
 import { MAX_STARS } from './stats';
 import type { CharacterDef, GameState, Rarity } from './types';
@@ -45,6 +46,7 @@ function rollRarity(p: GameState['pity'], rand: () => number): Rarity {
 /** Effectue `count` tirages et applique les résultats à l'état. Ne vérifie pas le coût. */
 export function pull(state: GameState, count: number, rand: () => number = Math.random): PullResult[] {
   const results: PullResult[] = [];
+  gainXp(state, XP.pull * count);
   for (let i = 0; i < count; i++) {
     const rarity = rollRarity(state.pity, rand);
     state.pity.total++;

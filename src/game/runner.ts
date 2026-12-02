@@ -1,14 +1,16 @@
-import { CHAR_BY_ID } from '../data/characters';
-import { Battle, freshStatus, type BattleEvent, type Unit } from './battle';
+import { Battle, type BattleEvent, type Unit } from './battle';
 import { DUO_ATK_BONUS } from '../data/lines';
-import { activeDuos, BOND_STAT_BONUS, gainBond, heroBond } from './bond';
-import { FORMATION_BY_ID, rowOf, type Row } from './formations';
+import { activeDuos, gainBond, heroBond } from './bond';
+import { buildHeroUnit } from './heroUnit';
+import { petBonus } from './pets';
+import { FORMATION_BY_ID, rowOf } from './formations';
 import { bankIdle } from './idle';
 import { track } from './quests';
 import { makeWaves, stageInfo, stageReward } from './stages';
 import { countStars, earnedStars, starCrystals } from './stars';
 import { completeDungeon, DUNGEON_BY_ID, makeDungeonWaves, runsLeft, TIERS, type DungeonRun } from './dungeons';
-import { heroStats } from './stats';
+import { arenaResult, fightsLeft, rivalWaves, type Rival } from './arena';
+import { gainXp, XP } from './account';
 import { store } from './store';
 
 /**
@@ -38,6 +40,8 @@ export interface Outcome {
   /** Donjon terminé (« Mine d'or · Difficile »), sinon null ; éclats gagnés */
   dungeon: string | null;
   shards: number;
+  /** Arène : points gagnés ou perdus (null hors arène) */
+  arenaDelta: number | null;
 }
 
 /** Étape du combat en cours : l'étape rejouée, sinon la progression */
@@ -48,6 +52,7 @@ export function battleStage() {
 /** Rejoue une étape déjà franchie pour ses étoiles (null : retour à la progression) */
 export function replayStage(stage: number | null) {
   dungeonRun = null;
+  arenaRun = null;
   store.s.replay = stage !== null && stage < store.s.stage ? stage : null;
   store.commit();
   restartBattle();
@@ -64,10 +69,32 @@ export function currentDungeon() {
 export function startDungeon(run: DungeonRun): boolean {
   if (runsLeft(store.s, run.id) <= 0) return false;
   dungeonRun = run;
+  arenaRun = null;
   store.s.replay = null;
   store.commit();
   restartBattle();
   return true;
+}
+
+/** Combat d'arène en cours (rival affronté) */
+let arenaRun: Rival | null = null;
+
+/** Lance un combat d'arène s'il reste des combats aujourd'hui */
+export function startArena(r: Rival): boolean {
+  if (fightsLeft(store.s) <= 0) return false;
+  arenaRun = r;
+  dungeonRun = null;
+  store.s.replay = null;
+  store.commit();
+  restartBattle();
+  return true;
+}
+
+/** Nom du mode spécial en cours (« Mine d'or · Difficile », « Arène · Akira le Rusé »), sinon null */
+export function modeLabel(): string | null {
+  if (arenaRun) return `Arène · ${arenaRun.name}`;
+  if (dungeonRun) return `${DUNGEON_BY_ID[dungeonRun.id].name} · ${TIERS[dungeonRun.tier].name}`;
+  return null;
 }
 
 let battle: Battle | null = null;
@@ -77,50 +104,30 @@ let pausedUntil = 0;
 const listeners = new Set<Listener>();
 export let lastOutcome: Outcome | null = null;
 
-/** Stats de combat d'un héros : niveau et éveil, plus les bonus de lien, de duo et de formation */
-function battleStats(id: string, row: Row) {
+/** Unité de combat d'un héros de l'équipe, à son emplacement */
+function allyUnit(id: string, slot: number): Unit {
   const s = store.s;
-  const h = s.heroes[id];
-  const st = heroStats(CHAR_BY_ID[id], h.level, h.stars);
-  const bond = 1 + heroBond(s, id).level * BOND_STAT_BONUS;
-  const duo = activeDuos(s.team).some((d) => d.a === id || d.b === id) ? 1 + DUO_ATK_BONUS : 1;
   const f = FORMATION_BY_ID[s.formation];
-  const form = 1 + (row === 'front' ? f.frontAtk : f.backAtk);
-  return {
-    hp: Math.round(st.hp * bond),
-    atk: Math.round(st.atk * bond * duo * form),
-    def: Math.round(st.def * bond),
-    spd: st.spd,
-  };
+  const row = rowOf(slot, f);
+  const duo = activeDuos(s.team).some((d) => d.a === id || d.b === id) ? 1 + DUO_ATK_BONUS : 1;
+  return buildHeroUnit(id, {
+    uid: `a${slot}`,
+    side: 'ally',
+    row,
+    armor: row === 'front' ? f.frontDr : 0,
+    level: s.heroes[id].level,
+    stars: s.heroes[id].stars,
+    bond: heroBond(s, id).level,
+    atkMult: duo * (1 + (row === 'front' ? f.frontAtk : f.backAtk)),
+    team: s.team,
+    pet: petBonus(s),
+    gauge: (slot * 137) % 500,
+  });
 }
 
 function makeAllies(): Unit[] {
   const s = store.s;
-  const f = FORMATION_BY_ID[s.formation];
-  return s.team.flatMap((id, i) => {
-    if (!id || !s.heroes[id]) return [];
-    const def = CHAR_BY_ID[id];
-    const row = rowOf(i, f);
-    const st = battleStats(id, row);
-    return [{
-      uid: `a${i}`,
-      side: 'ally' as const,
-      row,
-      armor: row === 'front' ? f.frontDr : 0,
-      name: def.name,
-      cls: def.cls,
-      heroId: id,
-      maxHp: st.hp,
-      hp: st.hp,
-      atk: st.atk,
-      def: st.def,
-      spd: st.spd,
-      gauge: (i * 137) % 500,
-      energy: 0,
-      skill: def.skill,
-      ...freshStatus(),
-    }];
-  });
+  return s.team.flatMap((id, i) => (id && s.heroes[id] ? [allyUnit(id, i)] : []));
 }
 
 export function getBattle() {
@@ -132,13 +139,15 @@ export function refreshHero(id: string) {
   const h = store.s.heroes[id];
   if (!battle || battle.result || !h) return;
   for (const u of battle.units) {
-    if (u.heroId !== id || u.hp <= 0) continue;
-    const st = battleStats(id, u.row);
-    u.hp = Math.round((u.hp / u.maxHp) * st.hp);
-    u.maxHp = st.hp;
+    if (u.heroId !== id || u.hp <= 0 || u.side !== 'ally') continue;
+    const st = allyUnit(id, Number(u.uid.slice(1)));
+    u.hp = Math.round((u.hp / u.maxHp) * st.maxHp);
+    u.maxHp = st.maxHp;
     u.atk = st.atk;
     u.def = st.def;
     u.spd = st.spd;
+    u.mods = st.mods;
+    u.skill = st.skill;
   }
 }
 
@@ -161,11 +170,23 @@ export function restartBattle() {
   nextTimer = 0;
   lastOutcome = null;
   pausedUntil = 0;
+  // Combat d'arène quitté ou relancé avant la fin (équipe changée, étape rejouée…) : il compte comme une défaite
+  if (battleRival && battle && !battle.result) {
+    const delta = arenaResult(store.s, battleRival, false);
+    arenaRun = null;
+    store.commit();
+    document.dispatchEvent(new CustomEvent('kizuna-notice', { detail: `Combat d’arène abandonné : compte comme une défaite (${delta} points)` }));
+  }
   const allies = makeAllies();
-  const waves = dungeonRun ? makeDungeonWaves(store.s, dungeonRun) : makeWaves(battleStage());
+  const waves = arenaRun ? rivalWaves(arenaRun) : dungeonRun ? makeDungeonWaves(store.s, dungeonRun) : makeWaves(battleStage());
   battle = allies.length ? new Battle(allies, waves) : null;
+  battleRival = battle ? arenaRun : null;
+  if (battle) battle.fury = !!arenaRun;
   emit([]);
 }
+
+/** Rival du combat affiché (null hors arène) : sert à repérer un duel abandonné en cours */
+let battleRival: Rival | null = null;
 
 function emit(events: BattleEvent[]) {
   listeners.forEach((f) => f(battle, events));
@@ -190,7 +211,8 @@ function finish(b: Battle) {
   const stage = battleStage();
   const replay = s.replay !== null;
   const run = dungeonRun;
-  const boss = !run && stageInfo(stage).boss;
+  const rival = arenaRun;
+  const boss = !run && !rival && stageInfo(stage).boss;
   const mvp = mvpOf(b);
   const totalDamage = b.units.filter((u) => u.side === 'ally').reduce((t, u) => t + (b.dmgBy[u.uid] ?? 0), 0);
   const common = {
@@ -202,25 +224,36 @@ function finish(b: Battle) {
     boss,
     stage,
     replay,
-    dungeon: run ? `${DUNGEON_BY_ID[run.id].name} · ${TIERS[run.tier].name}` : null,
+    dungeon: modeLabel(),
+    arenaDelta: null as number | null,
   };
   s.stats.maxCombo = Math.max(s.stats.maxCombo, b.maxCombo);
-  if (run) {
-    // Donjon : gains du donjon, pas d'étoiles ; le combat suivant reprend la progression
+  if (run || rival) {
+    // Donjon ou arène : leurs propres gains, pas d'étoiles ; le combat suivant reprend la progression
     dungeonRun = null;
-    if (b.result === 'win') {
-      const r = completeDungeon(s, run);
+    arenaRun = null;
+    const win = b.result === 'win';
+    let gold = 0;
+    let shards = 0;
+    if (run && win) {
+      ({ gold, shards } = completeDungeon(s, run));
+      track(s, 'dungeons');
+      gainXp(s, XP.dungeon);
+    }
+    if (rival) {
+      common.arenaDelta = arenaResult(s, rival, win);
+      if (win) gainXp(s, XP.arena);
+    }
+    let bondUps: Outcome['bondUps'] = [];
+    if (win) {
       s.stats.wins++;
       track(s, 'wins');
-      track(s, 'dungeons');
       const ids = b.units.filter((u) => u.side === 'ally' && u.heroId).map((u) => u.heroId!);
-      const bondUps = gainBond(s, ids, common.mvpId);
-      lastOutcome = { result: 'win', gold: r.gold, crystals: 0, shards: r.shards, ...common, bondUps, stars: 0, newStars: 0 };
-    } else {
-      lastOutcome = { result: 'lose', gold: 0, crystals: 0, shards: 0, ...common, bondUps: [], stars: 0, newStars: 0 };
+      bondUps = gainBond(s, ids, common.mvpId);
     }
+    lastOutcome = { result: win ? 'win' : 'lose', gold, crystals: 0, shards, ...common, bondUps, stars: 0, newStars: 0 };
     store.commit();
-    nextTimer = window.setTimeout(restartBattle, b.result === 'win' ? 4200 : 2500);
+    nextTimer = window.setTimeout(restartBattle, win ? 4200 : 2500);
     return;
   }
   if (b.result === 'win') {
@@ -232,8 +265,11 @@ function finish(b: Battle) {
     s.stageStars[stage] = prev | stars;
     // En rejeu, l'étape ne rapporte que l'or et les cristaux des nouvelles étoiles
     const crystals = (replay ? 0 : r.crystals) + newStars * starCrystals(boss);
-    s.gold += r.gold;
+    // Le familier Tanuki marchand augmente l'or des combats
+    const gold = Math.round(r.gold * (1 + petBonus(s).gold));
+    s.gold += gold;
     s.crystals += crystals;
+    gainXp(s, XP.win + (boss ? XP.boss : 0));
     if (!replay) {
       bankIdle(s); // le nouveau taux du coffre ne compte qu'à partir de maintenant
       s.stage++;
@@ -243,7 +279,7 @@ function finish(b: Battle) {
     track(s, 'wins');
     const ids = b.units.filter((u) => u.side === 'ally' && u.heroId).map((u) => u.heroId!);
     const bondUps = gainBond(s, ids, common.mvpId);
-    lastOutcome = { result: 'win', gold: r.gold, crystals, shards: 0, ...common, bondUps, stars, newStars };
+    lastOutcome = { result: 'win', gold, crystals, shards: 0, ...common, bondUps, stars, newStars };
   } else {
     lastOutcome = { result: 'lose', gold: 0, crystals: 0, shards: 0, ...common, bondUps: [], stars: 0, newStars: 0 };
   }

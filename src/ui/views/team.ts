@@ -1,6 +1,11 @@
 import { CHAR_BY_ID } from '../../data/characters';
 import { DUOS } from '../../data/lines';
 import { activeDuos } from '../../game/bond';
+import { isUnlocked, UNLOCKS } from '../../game/account';
+import { markStep } from '../../game/tutorial';
+import { activeFactions, FACTION_BY_ID, FACTION_OF, type FactionId } from '../../game/factions';
+import { levelUpPet, PET_BY_ID, PET_MAX_LEVEL, petLevelCost, PETS, petValue } from '../../game/pets';
+import { goldIcon } from '../icons';
 import { FORMATION_BY_ID, FORMATIONS, rowOf, type Formation, type FormationId } from '../../game/formations';
 import { restartBattle } from '../../game/runner';
 import { stageInfo } from '../../game/stages';
@@ -21,6 +26,7 @@ function setSlot(slot: number, id: string | null) {
     if (prev !== -1) team[prev] = team[slot]; // échange de place
   }
   team[slot] = id;
+  markStep(store.s, 'team');
   store.commit();
   restartBattle();
 }
@@ -39,6 +45,7 @@ function autoTeam() {
   }
   for (const h of owned) if (pick.length < 5 && !pick.includes(h.id)) pick.push(h.id);
   store.s.team = placeTeam(sortByRow(pick), FORMATION_BY_ID[store.s.formation]);
+  markStep(store.s, 'team');
   store.commit();
   restartBattle();
 }
@@ -88,6 +95,7 @@ function openPicker(slot: number) {
 function setFormation(id: FormationId) {
   if (store.s.formation === id) return;
   store.s.formation = id;
+  markStep(store.s, 'team');
   store.commit();
   restartBattle();
 }
@@ -113,6 +121,8 @@ export function teamView(): View {
   const total = h('strong');
   const hint = h('p', { class: 'muted hint' });
   const duoBox = h('div', { class: 'duo-box' });
+  const factionBox = h('div', { class: 'faction-box' });
+  const petBox = h('section', { class: 'card pet-box', 'aria-label': 'Familier' });
 
   const el = h(
     'section',
@@ -123,11 +133,97 @@ export function teamView(): View {
     formationInfo,
     h('div', { class: 'team-row front' }, h('span', { class: 'row-label' }, 'Avant', h('small', {}, ' · prend les coups')), frontRow),
     h('div', { class: 'team-row back' }, h('span', { class: 'row-label' }, 'Arrière', h('small', {}, ' · à l’abri')), backRow),
+    factionBox,
     duoBox,
+    petBox,
     hint,
   );
 
+  /** Factions de l'équipe : bonus actifs (3 membres, doublé à 5) et factions presque complètes */
+  function renderFactions() {
+    const s = store.s;
+    const active = activeFactions(s.team);
+    const counts = new Map<FactionId, number>();
+    for (const id of s.team) if (id) counts.set(FACTION_OF[id], (counts.get(FACTION_OF[id]) ?? 0) + 1);
+    const near = [...counts].filter(([, n]) => n === 2).map(([f]) => FACTION_BY_ID[f]);
+    factionBox.replaceChildren(
+      ...active.map(({ faction, count, mult }) =>
+        h('div', { class: 'faction-chip on', style: `--fc:${faction.color}` }, h('strong', {}, faction.name), h('span', {}, ` ${count}/5 · ${faction.bonus}${mult > 1 ? ' ×2' : ''}`)),
+      ),
+      ...near.map((faction) => h('div', { class: 'faction-chip', style: `--fc:${faction.color}` }, h('strong', {}, faction.name), h('span', { class: 'muted' }, ` 2/3 · encore un pour ${faction.bonus}`))),
+    );
+    factionBox.hidden = !active.length && !near.length;
+  }
+
+  /** Familier équipé ; débloqué par le niveau de compte, obtenu en expédition */
+  function renderPet() {
+    const s = store.s;
+    if (!isUnlocked(s, 'pets')) {
+      petBox.replaceChildren(h('strong', {}, 'Familiers'), h('span', { class: 'muted' }, `Niveau de compte ${UNLOCKS.pets.level} requis.`));
+      return;
+    }
+    const owned = PETS.filter((p) => s.pets[p.id]);
+    if (!owned.length) {
+      petBox.replaceChildren(h('strong', {}, 'Familiers'), h('span', { class: 'muted' }, 'Ta prochaine expédition terminée en ramènera un.'));
+      return;
+    }
+    const cur = s.pet ? PET_BY_ID[s.pet] : null;
+    const lv = cur ? s.pets[cur.id]! : 0;
+    const cost = cur ? petLevelCost(s, lv) : 0;
+    petBox.replaceChildren(
+      h('div', { class: 'pet-head' }, h('strong', {}, 'Familier'), h('span', { class: 'muted' }, ` ${owned.length}/${PETS.length} trouvés`)),
+      h(
+        'div',
+        { class: 'pet-list', role: 'group', 'aria-label': 'Choisir le familier' },
+        ...owned.map((p) =>
+          h(
+            'button',
+            {
+              class: 'pet',
+              type: 'button',
+              'aria-pressed': String(p.id === s.pet),
+              onclick: () => {
+                store.s.pet = p.id;
+                store.commit();
+                restartBattle();
+              },
+            },
+            h('span', { class: 'pet-emoji', 'aria-hidden': 'true' }, p.emoji),
+            h('span', {}, p.name.split(' ')[0]),
+            h('small', {}, `Nv ${s.pets[p.id]}`),
+          ),
+        ),
+      ),
+      ...(cur
+        ? [h(
+            'div',
+            { class: 'pet-cur' },
+            h('span', {}, `${cur.name} · ${cur.format(petValue(cur, lv))}`),
+            lv < PET_MAX_LEVEL
+              ? h(
+                  'button',
+                  {
+                    class: 'btn small primary',
+                    type: 'button',
+                    disabled: s.gold < cost,
+                    onclick: () => {
+                      if (!levelUpPet(store.s, cur.id)) return;
+                      store.commit();
+                      restartBattle();
+                    },
+                  },
+                  `Niveau ${lv + 1}`,
+                  h('span', { class: 'cost' }, goldIcon(), fmt(cost)),
+                )
+              : h('span', { class: 'muted' }, 'Niveau max'),
+          )]
+        : []),
+    );
+  }
+
   function render() {
+    renderFactions();
+    renderPet();
     const s = store.s;
     const f = FORMATION_BY_ID[s.formation];
     const chapter = stageInfo(s.stage).chapter;

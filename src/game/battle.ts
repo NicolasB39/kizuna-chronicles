@@ -40,6 +40,23 @@ export interface Unit {
   /** Boss : nom de son attaque chargée, et fin de la charge en cours (0 = pas de charge) */
   charge?: string;
   chargeUntil: number;
+  /** Talents et bonus passifs (critique, vol de vie, épines…) */
+  mods?: Mods;
+}
+
+/** Effets passifs d'une unité (talents, factions, familier) */
+export interface Mods {
+  /** Chance de critique en plus (base 10 %) et dégâts critiques en plus (base ×1,5) */
+  crit: number;
+  critDmg: number;
+  /** Dégâts en plus sur une cible sous 30 % de PV */
+  execute: number;
+  /** Part des dégâts infligés récupérée en PV */
+  lifesteal: number;
+  /** Part des dégâts reçus renvoyée à l'attaquant */
+  thorns: number;
+  /** Soins en plus */
+  heal: number;
 }
 
 /** Guérisseur : soigne les siens ; gardien : provoque ; archer : vise souvent l'arrière */
@@ -78,6 +95,8 @@ const CHARGE_MULT = 2.0;
 const CHARGE_BREAK = 1.5;
 /** Soin du guérisseur ennemi, en part des PV max de la cible */
 const HEALER_POWER = 0.07;
+/** Fureur de l'arène : dégâts ×2 à 20 s, ×4 à 60 s */
+const FURY_MS = 20_000;
 
 /** Champs communs à toutes les unités au début d'un combat */
 export function freshStatus() {
@@ -91,6 +110,8 @@ export class Battle {
   events: BattleEvent[] = [];
   units: Unit[];
   wave = 0;
+  /** Arène : « fureur », les dégâts augmentent avec le temps pour que chaque duel se termine */
+  fury = false;
   /** Mode manuel : les ultimes des héros attendent que le joueur les lance */
   manual = false;
   /** Coups consécutifs des héros sans qu'un héros soit touché */
@@ -261,13 +282,20 @@ export class Battle {
   }
 
   private hit(src: Unit, target: Unit, mult: number) {
-    if (target.hp <= 0) return;
+    // Cible déjà K.O., ou attaquant tombé en cours d'ultime (épines) : plus de coup
+    if (target.hp <= 0 || src.hp <= 0) return;
     const bonus = (src.buffUntil > this.time ? src.buff : 0) + (src.enrageUntil > this.time ? 0.3 : 0);
-    let raw = ((src.atk * (1 + bonus) * mult * 100) / (100 + target.def)) * (0.9 + this.rand() * 0.2);
-    const crit = this.rand() < 0.1;
-    if (crit) raw *= 1.5;
+    // Dégâts = ATQ² / (ATQ + DÉF) : reste proportionnel quand l'attaque et la défense grandissent ensemble
+    // (l'ancienne formule ATQ × 100 / (100 + DÉF) plafonnait les coups à haut niveau)
+    const atk = src.atk * (1 + bonus);
+    let raw = ((atk * atk) / (atk + target.def)) * mult * (0.9 + this.rand() * 0.2);
+    const m = src.mods;
+    const crit = this.rand() < 0.1 + (m?.crit ?? 0);
+    if (crit) raw *= 1.5 + (m?.critDmg ?? 0);
+    if (m?.execute && target.hp / target.maxHp < 0.3) raw *= 1 + m.execute;
     if (target.drUntil > this.time) raw *= 1 - target.dr;
     raw *= 1 - target.armor;
+    if (this.fury) raw *= 1 + this.time / FURY_MS;
     const broken = target.stunUntil > this.time;
     if (broken) raw *= 2;
     const amount = Math.max(1, Math.round(raw));
@@ -303,6 +331,15 @@ export class Battle {
       }
     }
     if (target.hp <= 0) this.events.push({ t: 'death', target: target.uid });
+    // Vol de vie de l'attaquant, épines de la cible
+    if (m?.lifesteal && src.hp > 0) this.heal(src, amount * m.lifesteal);
+    const thorns = target.mods?.thorns ?? 0;
+    if (thorns && src.hp > 0 && target.hp > 0) {
+      const back = Math.max(1, Math.round(amount * thorns));
+      src.hp = Math.max(0, src.hp - back);
+      this.events.push({ t: 'hit', src: target.uid, target: src.uid, amount: back, crit: false, broken: false });
+      if (src.hp <= 0) this.events.push({ t: 'death', target: src.uid });
+    }
   }
 
   private heal(target: Unit, amount: number) {
@@ -326,11 +363,11 @@ export class Battle {
         u.tauntUntil = this.time + 6000;
         u.dr = Math.min(0.6, 0.35 * s.power);
         u.drUntil = this.time + 6000;
-        this.heal(u, u.maxHp * 0.1);
+        this.heal(u, u.maxHp * 0.1 * (1 + (u.mods?.heal ?? 0)));
         this.events.push({ t: 'status', target: u.uid, text: 'Provocation' });
         break;
       case 'heal':
-        for (const a of allies) this.heal(a, u.atk * 2.2 * s.power + a.maxHp * 0.05);
+        for (const a of allies) this.heal(a, (u.atk * 2.2 * s.power + a.maxHp * 0.05) * (1 + (u.mods?.heal ?? 0)));
         break;
       case 'anthem':
         for (const a of allies) {

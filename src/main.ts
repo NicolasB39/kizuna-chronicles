@@ -6,9 +6,13 @@ import '@fontsource/plus-jakarta-sans/latin-800.css';
 import './style.css';
 import { CHAR_BY_ID } from './data/characters';
 import { chapterScene } from './data/lines';
-import { initAudio, setMusicChapter } from './audio/sound';
+import { initAudio, setMusicChapter, sfx } from './audio/sound';
 import { claimableAchievements } from './game/achievements';
 import { doneCount, ensureExpeditions, expeditionDone } from './game/expeditions';
+import { accountLevel, isUnlocked, levelReward, UNLOCKS } from './game/account';
+import { fightsLeft } from './game/arena';
+import { DUNGEONS, runsLeft } from './game/dungeons';
+import { offers } from './game/shop';
 import { claimIdle, IDLE_CAP_MS, idlePending } from './game/idle';
 import { claimableCount, track } from './game/quests';
 import { startRunner } from './game/runner';
@@ -130,8 +134,24 @@ function bump(el: HTMLElement) {
   el.parentElement?.animate([{ transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
 }
 
+let shownLevel = accountLevel(store.s.account.xp).level;
+
+/** Niveau de compte gagné : cristaux et fonctions débloquées */
+function announceLevel() {
+  const lv = accountLevel(store.s.account.xp).level;
+  if (lv <= shownLevel) return;
+  const unlocked = Object.values(UNLOCKS).filter((u) => u.level > shownLevel && u.level <= lv).map((u) => u.name);
+  // Plusieurs niveaux d'un coup : on annonce le total des cristaux reçus
+  let crystals = 0;
+  for (let l = shownLevel + 1; l <= lv; l++) crystals += levelReward(l);
+  shownLevel = lv;
+  sfx('levelup');
+  toast(`Niveau de compte ${lv} ! +${crystals} cristaux${unlocked.length ? ` · Débloqué : ${unlocked.join(', ')}` : ''}`);
+}
+
 function renderHeader() {
   const s = store.s;
+  announceLevel();
   goldEl.textContent = fmt(s.gold);
   crystalEl.textContent = fmt(s.crystals);
   if (s.gold > prevGold) bump(goldEl);
@@ -206,21 +226,51 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+/** Onglet d'ouverture : `?tab=combat` (raccourcis de l'appli installée), sinon l'accueil */
+function initialTab(): Tab {
+  const t = new URLSearchParams(location.search).get('tab');
+  if (t) history.replaceState(null, '', location.pathname);
+  return TABS.some((x) => x.id === t) ? (t as Tab) : 'home';
+}
+
+// Messages du moteur de combat (ex. duel d'arène abandonné)
+document.addEventListener('kizuna-notice', (e) => toast((e as CustomEvent<string>).detail));
 store.subscribe(renderHeader);
 store.subscribe(applyMotion);
 applyMotion();
 initAudio();
-go('home');
+go(initialTab());
 startRunner();
 startAutoSync((e) => toast(`Synchro GitHub : ${e.message}`, 'error'));
 setInterval(renderHeader, 60_000);
 
-// Gains pendant l'absence
-const away = idlePending(store.s);
-if (away.elapsed > 5 * 60_000 && (away.gold || away.crystals)) {
+// Résumé d'absence : coffre, expéditions finies, récompenses prêtes, donjons et promo du jour
+function showAwaySummary() {
+  const away = idlePending(store.s);
+  if (away.elapsed <= 5 * 60_000) return;
+  const s = store.s;
+  ensureExpeditions(s);
+  const exp = doneCount(s);
+  const rewards = claimableCount(s) + claimableAchievements(s);
+  const runs = isUnlocked(s, 'dungeons') ? DUNGEONS.reduce((t, d) => t + runsLeft(s, d.id), 0) : 0;
+  const deal = isUnlocked(s, 'shop') ? offers(s).find((o) => o.deal) : undefined;
+  const fights = isUnlocked(s, 'arena') ? fightsLeft(s) : 0;
+  const line = (text: string, tab: Tab) =>
+    h('li', {}, h('button', { class: 'away-link', type: 'button', onclick: () => (dialog.close(), go(tab)) }, text));
+  const items = [
+    exp ? line(`${exp} expédition${exp > 1 ? 's' : ''} terminée${exp > 1 ? 's' : ''}`, 'quests') : null,
+    rewards ? line(`${rewards} récompense${rewards > 1 ? 's' : ''} de quêtes et succès à récupérer`, 'quests') : null,
+    runs ? line(`${runs} victoire${runs > 1 ? 's' : ''} de donjon possible${runs > 1 ? 's' : ''} aujourd’hui`, 'home') : null,
+    fights ? line(`${fights} combat${fights > 1 ? 's' : ''} d’arène disponible${fights > 1 ? 's' : ''}`, 'home') : null,
+    deal ? line(`Promo du jour : ${deal.name} −30 %`, 'home') : null,
+  ].filter((x): x is HTMLLIElement => !!x);
+  const hasChest = away.gold > 0 || away.crystals > 0;
+  // Rien à signaler : pas de fenêtre
+  if (!hasChest && !items.length) return;
   const { dialog } = openDialog('Bon retour !', [
     h('p', {}, `Ton équipe a patrouillé pendant ${fmtDuration(away.elapsed)}${away.full ? ' (coffre plein)' : ''}.`),
-    h('p', { class: 'cur-line big' }, goldIcon(), fmt(away.gold), crystalIcon(), fmt(away.crystals)),
+    hasChest ? h('p', { class: 'cur-line big' }, goldIcon(), fmt(away.gold), crystalIcon(), fmt(away.crystals)) : null,
+    items.length ? h('ul', { class: 'away-list' }, ...items) : null,
     h(
       'div',
       { class: 'dlg-actions' },
@@ -231,17 +281,20 @@ if (away.elapsed > 5 * 60_000 && (away.gold || away.crystals)) {
           type: 'button',
           autofocus: true,
           onclick: () => {
-            claimIdle(store.s);
-            track(store.s, 'chest');
-            store.commit();
+            if (hasChest) {
+              claimIdle(store.s);
+              track(store.s, 'chest');
+              store.commit();
+            }
             dialog.close();
           },
         },
-        'Récupérer',
+        hasChest ? 'Récupérer le coffre' : 'Continuer',
       ),
     ),
   ]);
   // La scène d'histoire éventuelle attend la fermeture de ce message
   dialog.addEventListener('close', () => setTimeout(maybeStory, 300));
 }
+showAwaySummary();
 renderHeader();

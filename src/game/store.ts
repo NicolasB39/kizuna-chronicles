@@ -1,6 +1,8 @@
 import { CHAR_BY_ID, STARTERS } from '../data/characters';
 import { ensureDaily, todayKey } from './quests';
-import { CLASS_ORDER, FORMATION_BY_ID } from './formations';
+import { FORMATION_BY_ID, sortByRow } from './formations';
+export { sortByRow };
+import { accountLevel, XP } from './account';
 import type { GameState } from './types';
 
 const KEY = 'kizuna-save-v1';
@@ -33,6 +35,13 @@ export function defaultState(now = Date.now()): GameState {
     achievements: [],
     stats: { urPulls: 0, ssrPulls: 0, wins: 0, bossWins: 0, maxCombo: 0, expeditions: 0 },
     settings: { sfx: true, music: false, vibrate: true, notify: false, fullMotion: true },
+    pets: {},
+    pet: null,
+    account: { xp: 0, rewarded: 1 },
+    title: null,
+    frame: null,
+    arena: { points: 0, week: '', rewardedWeek: '' },
+    tutorial: { steps: [], done: false },
   };
 }
 
@@ -52,6 +61,16 @@ export function normalize(raw: unknown): GameState {
   s.team = Array.from({ length: 5 }, (_, i) => s.team?.[i] ?? null).map((id) => (id && s.heroes[id] ? id : null));
   if (!Object.hasOwn(FORMATION_BY_ID, s.formation)) s.formation = 'wall';
   s.stageStars = { ...s.stageStars };
+  s.pets = { ...s.pets };
+  s.arena = { ...def.arena, ...r.arena };
+  s.tutorial = { ...def.tutorial, ...r.tutorial };
+  // Sauvegardes d'avant le niveau de compte : expérience reconstituée, sans rattrapage de récompenses
+  if (r.account === undefined) {
+    const xp = s.stats.wins * XP.win + s.stats.bossWins * XP.boss + s.pity.total * XP.pull + s.stats.expeditions * XP.expedition;
+    s.account = { xp, rewarded: accountLevel(xp).level };
+  }
+  // Joueur déjà avancé : pas de tutoriel des débuts
+  if (r.tutorial === undefined && s.stage > 5) s.tutorial = { steps: [], done: true };
   // Un rejeu ne survit pas à la fermeture de l'appli : on reprend la progression
   s.replay = null;
   // Sauvegardes d'avant les formations : tanks devant, soigneurs derrière
@@ -111,8 +130,3 @@ export const store = {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') persist();
 });
-
-/** Trie des héros pour le placement : tanks, attaquants, soutiens, soigneurs */
-export function sortByRow(ids: string[]): string[] {
-  return [...ids].sort((a, b) => CLASS_ORDER[CHAR_BY_ID[a].cls] - CLASS_ORDER[CHAR_BY_ID[b].cls]);
-}

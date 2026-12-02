@@ -76,14 +76,14 @@ export function makeDungeonWaves(s: GameState, run: DungeonRun): Unit[][] {
   if (run.id === 'gold') {
     const names = ['Golem d’or', 'Golem d’or', 'Golem de cuivre', 'Golem de cuivre'];
     return [
-      names.map((name, i) => makeEnemy({ stage, wave: 0, i, n: names.length, name, mult: 0.85, hpMult: 1.1, atkMult: 0.8, role: i === 0 ? 'guardian' : undefined })),
-      [makeEnemy({ stage, wave: 1, i: 0, n: 1, name: 'Roi des golems', boss: true, mult: 0.7, charge: 'Avalanche d’or' })],
+      names.map((name, i) => makeEnemy({ stage, wave: 0, i, n: names.length, name, mult: 1, hpMult: 1.15, atkMult: 0.9, role: i === 0 ? 'guardian' : undefined })),
+      [makeEnemy({ stage, wave: 1, i: 0, n: 1, name: 'Roi des golems', boss: true, mult: 0.95, charge: 'Avalanche d’or' })],
     ];
   }
   const names = ['Esprit errant', 'Esprit errant', 'Feu follet', 'Âme gardienne'];
   const roles = [undefined, undefined, 'archer', 'healer'] as const;
   return [
-    names.map((name, i) => makeEnemy({ stage, wave: 0, i, n: names.length, name, mult: 0.85, role: roles[i] })),
-    [makeEnemy({ stage, wave: 1, i: 0, n: 1, name: 'Gardien des âmes', boss: true, mult: 0.8, charge: 'Requiem' })],
+    names.map((name, i) => makeEnemy({ stage, wave: 0, i, n: names.length, name, mult: 1.05, role: roles[i] })),
+    [makeEnemy({ stage, wave: 1, i: 0, n: 1, name: 'Gardien des âmes', boss: true, mult: 1, charge: 'Requiem' })],
   ];
 }

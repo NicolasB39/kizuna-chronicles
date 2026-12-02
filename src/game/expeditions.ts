@@ -1,6 +1,8 @@
 import { EXPEDITION_NAMES } from '../data/lines';
 import { todayKey } from './quests';
 import { goldGrowth } from './stages';
+import { gainXp, isUnlocked, XP } from './account';
+import { rollPet } from './pets';
 import type { Expedition, GameState } from './types';
 
 const H = 3_600_000;
@@ -62,7 +64,10 @@ export function claimExpedition(state: GameState, id: string) {
   state.stats.expeditions++;
   // Partir ensemble rapproche aussi
   for (const h of e.heroes) state.bonds[h] = (state.bonds[h] ?? 0) + 1;
-  return e;
+  gainXp(state, XP.expedition);
+  // Les expéditions peuvent ramener un familier (une fois les familiers débloqués)
+  const pet = isUnlocked(state, 'pets') ? rollPet(state, e.dur / 3_600_000) : null;
+  return { ...e, pet };
 }
 
 export function doneCount(state: GameState) {

@@ -10,7 +10,7 @@ import {
   expeditionDone,
   startExpedition,
 } from '../../game/expeditions';
-import { ALL_DONE_REWARD, allDone, canClaim, claim, claimableCount, claimAllDone, progress, QUESTS } from '../../game/quests';
+import { activeQuests, ALL_DONE_REWARD, allDone, canClaim, claim, claimableCount, claimAllDone, progress } from '../../game/quests';
 import { ownedPower } from '../../game/stats';
 import { store } from '../../game/store';
 import type { Expedition } from '../../game/types';
@@ -107,7 +107,7 @@ export function questsView(): View {
     const s = store.s;
     title.textContent = 'Quêtes du jour';
     subtitle.textContent = `Nouvelles dans ${fmtDuration(untilMidnight())}`;
-    const items = QUESTS.map((q) => {
+    const items = activeQuests(s).map((q) => {
       const p = progress(s, q);
       const done = s.daily.claimed.includes(q.key);
       return h(
@@ -180,7 +180,7 @@ export function questsView(): View {
                   const r = claimExpedition(s, e.id);
                   if (r) {
                     sfx('coin');
-                    toast(`${r.name} : +${fmt(r.gold)} or, +${r.crystals} cristaux, lien +1`);
+                    toast(r.pet ? `${r.name} : un familier vous a suivis ! ${r.pet.emoji} ${r.pet.name} (onglet Équipe)` : `${r.name} : +${fmt(r.gold)} or, +${r.crystals} cristaux, lien +1`);
                   }
                   store.commit();
                 },

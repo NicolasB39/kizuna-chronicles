@@ -5,7 +5,12 @@ import { awaken, awakenCost, canAwaken, heroStats, levelCost, MAX_ASCENSION, MAX
 import { store } from '../game/store';
 import { CLASS_LABEL } from '../game/types';
 import { sfx } from '../audio/sound';
+import { classLines, LINE_UNLOCKS, ROLE_BIO } from '../data/lines';
+import { heroBond } from '../game/bond';
+import { factionOf } from '../game/factions';
+import { heroTalents, TALENT_STARS } from '../game/talents';
 import { bondSection } from './bonds';
+import { shareHeroCard } from './shareCard';
 import { openDialog } from './dialog';
 import { fmt, h } from './dom';
 import { goldIcon, shardIcon } from './icons';
@@ -43,6 +48,43 @@ function levelUp(id: string, levels: number) {
 export function openHeroDetail(id: string) {
   const def = CHAR_BY_ID[id];
   const { dialog, content } = openDialog(def.name, [], 'hero-detail');
+
+  const faction = factionOf(id);
+
+  /** Talents passifs : le premier à 3★, le second à 5★ */
+  function talentsSection(stars: number) {
+    return h(
+      'div',
+      { class: 'talents' },
+      ...heroTalents(def).map((t, i) => {
+        const on = stars >= TALENT_STARS[i];
+        return h(
+          'div',
+          { class: `talent${on ? ' on' : ''}` },
+          h('strong', {}, t.name),
+          h('span', {}, t.text),
+          h('span', { class: 'talent-lock' }, on ? 'Actif' : `À ${TALENT_STARS[i]}★`),
+        );
+      }),
+    );
+  }
+
+  /** Biographie et répliques débloquées par le lien */
+  function bioSection(owned: boolean) {
+    const bond = owned ? heroBond(store.s, id).level : 0;
+    return h(
+      'details',
+      { class: 'bio' },
+      h('summary', {}, 'Biographie et répliques'),
+      h('p', {}, `${def.name}, ${def.title.toLowerCase()}. ${ROLE_BIO[def.cls]}`),
+      h('p', { class: 'muted' }, `${faction.name} : ${faction.lore}`),
+      ...LINE_UNLOCKS.map((u) =>
+        bond >= u.bond
+          ? h('div', { class: 'bio-lines' }, h('strong', {}, u.label), ...classLines(def, u.kind, store.s.playerName).map((l) => h('q', {}, l)))
+          : h('div', { class: 'bio-lines locked' }, h('strong', {}, u.label), h('span', { class: 'muted' }, `Lien ${u.bond} requis`)),
+      ),
+    );
+  }
 
   /** Éveil (jusqu'à 5★) puis ascension (jusqu'à 5◆) avec les éclats d'âme */
   function awakenSection(stars: number) {
@@ -93,6 +135,7 @@ export function openHeroDetail(id: string) {
           { class: 'hd-id' },
           h('p', { class: 'hd-title' }, def.title),
           h('p', {}, rarityTag(def.rarity), ' ', h('span', { class: `cls-name cls-${def.cls}` }, CLASS_LABEL[def.cls])),
+          h('p', { class: 'hd-faction', style: `--fc:${faction.color}` }, faction.name),
           starsEl(stars),
           owned ? h('p', {}, `Niveau ${level} / ${cap}`) : h('p', { class: 'muted' }, 'Pas encore obtenu'),
           h('p', {}, h('span', { class: 'muted' }, 'Puissance '), h('strong', {}, fmt(power(st)))),
@@ -100,6 +143,7 @@ export function openHeroDetail(id: string) {
       ),
       h('div', { class: 'stats' }, stat('PV', st.hp), stat('ATQ', st.atk), stat('DÉF', st.def), stat('VIT', st.spd)),
       h('div', { class: 'skill' }, h('strong', {}, `Ultime · ${def.skill.name}`), h('p', {}, skillDescription(def))),
+      talentsSection(stars),
       owned ? bondSection(id) : null,
     ];
 
@@ -141,6 +185,8 @@ export function openHeroDetail(id: string) {
         );
       }
     }
+    parts.push(bioSection(owned));
+    if (owned) parts.push(h('div', { class: 'dlg-actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: () => void shareHeroCard(id) }, 'Partager la carte')));
     content.replaceChildren(...parts.filter((p): p is Node => !!p));
   }
 
