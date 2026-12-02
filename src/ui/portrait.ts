@@ -61,6 +61,14 @@ export function rarityTag(r: string) {
   return h('span', { class: `rar-tag rar-${r}` }, r);
 }
 
-export function starsEl(stars: number, max = 5) {
-  return h('span', { class: 'stars', 'aria-label': `Éveil ${stars} sur ${max}` }, '★'.repeat(stars) + '☆'.repeat(max - stars));
+/** Éveil (★, 5 au plus) puis ascension (◆, 5 de plus) */
+export function starsEl(stars: number) {
+  const awake = Math.min(stars, 5);
+  const asc = Math.max(0, stars - 5);
+  return h(
+    'span',
+    { class: 'awaken', 'aria-label': asc ? `Éveil 5 sur 5, ascension ${asc} sur 5` : `Éveil ${awake} sur 5` },
+    '★'.repeat(awake) + '☆'.repeat(5 - awake),
+    awake === 5 ? h('span', { class: 'ascension' }, ' ' + '◆'.repeat(asc) + '◇'.repeat(5 - asc)) : null,
+  );
 }

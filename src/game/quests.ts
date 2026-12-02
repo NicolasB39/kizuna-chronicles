@@ -1,6 +1,6 @@
 import type { GameState } from './types';
 
-export type QuestKey = 'login' | 'pulls' | 'wins' | 'levelups' | 'chest';
+export type QuestKey = 'login' | 'pulls' | 'wins' | 'levelups' | 'chest' | 'dungeons';
 
 export interface Quest {
   key: QuestKey;
@@ -15,6 +15,7 @@ export const QUESTS: Quest[] = [
   { key: 'wins', label: 'Gagner 5 combats', target: 5, reward: { crystals: 100 } },
   { key: 'levelups', label: 'Monter 10 niveaux de héros', target: 10, reward: { gold: 3000 } },
   { key: 'chest', label: 'Ouvrir le coffre de patrouille', target: 1, reward: { crystals: 50 } },
+  { key: 'dungeons', label: 'Terminer 2 donjons', target: 2, reward: { crystals: 100 } },
 ];
 export const ALL_DONE_REWARD = { crystals: 200 };
 

@@ -34,3 +34,8 @@ export function goldIcon() {
 export function crystalIcon() {
   return svg('<path d="M12 3l7 6-7 12-7-12z" fill="#7fd4ff" stroke="#3a8fd0"/><path d="M5 9h14M12 3v18" stroke="#3a8fd0" stroke-width="1"/>', 'icon cur');
 }
+
+/** Éclat d'âme : flamme violette */
+export function shardIcon() {
+  return svg('<path d="M12 3c3 4 6 6.5 6 10.5a6 6 0 01-12 0C6 9.5 9 7 12 3z" fill="#c9a2ff" stroke="#7d4fd6"/><path d="M12 10c1.3 1.8 2.5 3 2.5 4.6a2.5 2.5 0 01-5 0c0-1.6 1.2-2.8 2.5-4.6z" fill="#f2e6ff" stroke="none"/>', 'icon cur');
+}

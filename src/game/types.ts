@@ -40,6 +40,8 @@ export interface GameState {
   savedAt: number;
   gold: number;
   crystals: number;
+  /** Éclats d'âme : éveil et ascension des héros */
+  shards: number;
   heroes: Record<string, OwnedHero>;
   team: (string | null)[];
   /** Formation : les premiers emplacements de l'équipe forment l'avant */

@@ -4,14 +4,15 @@ import { sfx, vibrate } from '../../audio/sound';
 import { BOSS_PHASES, CHARGE_MS, TIME_LIMIT, type Battle, type BattleEvent, type EnemyRole, type Unit } from '../../game/battle';
 import { claimIdle, IDLE_CAP_MS, idlePending, idleRates } from '../../game/idle';
 import { track } from '../../game/quests';
-import { battleStage, castUlt, getBattle, lastOutcome, onBattle, pauseBattle, replayStage, type Outcome } from '../../game/runner';
+import { battleStage, castUlt, currentDungeon, getBattle, lastOutcome, onBattle, pauseBattle, replayStage, type Outcome } from '../../game/runner';
+import { DUNGEON_BY_ID, TIERS } from '../../game/dungeons';
 import { countStars, starCrystals, starRules, starsText, starTimeMs, totalStars } from '../../game/stars';
 import { ambientLayer, refreshAmbient } from '../ambient';
 import { stageInfo } from '../../game/stages';
 import { store } from '../../game/store';
 import { openDialog, toast } from '../dialog';
 import { fmt, fmtDuration, h, svg } from '../dom';
-import { crystalIcon, goldIcon, icon } from '../icons';
+import { crystalIcon, goldIcon, icon, shardIcon } from '../icons';
 import { reducedMotion } from '../motion';
 import { portrait } from '../portrait';
 import type { Ctx, View } from '../view';
@@ -663,20 +664,30 @@ export function combatView(ctx: Ctx): View {
     if (b.result && lastOutcome && !banner.textContent) {
       const o = lastOutcome;
       banner.className = `arena-banner show ${o.result}`;
-      if (o.result === 'win') {
+      if (o.result === 'win' && o.dungeon) banner.textContent = `Donjon terminé ! ${dungeonGains(o)}`;
+      else if (o.result === 'win') {
         banner.replaceChildren(
           `Victoire ! +${fmt(o.gold)} or · +${o.crystals} cristaux${o.mvp ? ` · MVP ${o.mvp}` : ''}`,
           h('span', { class: 'banner-stars' }, starsText(o.stars), o.newStars ? ` +${o.newStars} étoile${o.newStars > 1 ? 's' : ''}` : ''),
         );
-      } else banner.textContent = o.replay ? 'Défaite… Retour à l’étape en cours' : 'Défaite… Monte tes héros de niveau, nouvel essai';
+      } else
+        banner.textContent = o.dungeon
+          ? 'Défaite… Le donjon reste disponible, choisis une difficulté plus basse'
+          : o.replay
+            ? 'Défaite… Retour à l’étape en cours'
+            : 'Défaite… Monte tes héros de niveau, nouvel essai';
       sfx(o.result === 'win' ? 'win' : 'lose');
       if (o.result === 'win') {
         const mvpUnit = b.units.find((u) => u.heroId === o.mvpId);
         if (mvpUnit) say(mvpUnit, 'win', true);
         for (const up of o.bondUps) toast(`Lien avec ${CHAR_BY_ID[up.id].name.split(' ')[0]} : niveau ${up.level} ! Nouvelle scène dans sa fiche.`);
-        if (o.boss) showRecap(o);
+        if (o.boss || o.dungeon) showRecap(o);
       }
     }
+  }
+
+  function dungeonGains(o: Outcome) {
+    return o.shards ? `+${fmt(o.shards)} éclats d’âme` : `+${fmt(o.gold)} or`;
   }
 
   /** Récapitulatif après la victoire contre un boss, avec confettis */
@@ -701,8 +712,10 @@ export function combatView(ctx: Ctx): View {
       'div',
       { class: 'recap', role: 'status' },
       confetti,
-      h('strong', { class: 'recap-title' }, 'Boss vaincu !'),
-      h('span', { class: 'recap-stars', 'aria-label': `${countStars(o.stars)} étoiles sur 3` }, starsText(o.stars)),
+      h('strong', { class: 'recap-title' }, o.dungeon ? 'Donjon terminé !' : 'Boss vaincu !'),
+      o.dungeon
+        ? h('span', { class: 'recap-gain' }, o.shards ? shardIcon() : goldIcon(), dungeonGains(o))
+        : h('span', { class: 'recap-stars', 'aria-label': `${countStars(o.stars)} étoiles sur 3` }, starsText(o.stars)),
       def ? portrait(def, 'md') : null,
       def ? h('span', { class: 'recap-mvp' }, `MVP · ${def.name}`) : null,
       h(
@@ -711,7 +724,7 @@ export function combatView(ctx: Ctx): View {
         stat('Dégâts', fmt(o.totalDamage)),
         stat('MVP', fmt(o.mvpDamage)),
         stat('Combo max', String(o.maxCombo)),
-        stat('Cristaux', `+${o.crystals}`),
+        o.dungeon ? stat('Difficulté', o.dungeon.split(' · ')[1] ?? '') : stat('Cristaux', `+${o.crystals}`),
       ),
     );
     arena.append(recap);
@@ -749,12 +762,17 @@ export function combatView(ctx: Ctx): View {
     arena.dataset.scene = String(scene);
     const b = current;
     const wave = b && b.waveCount > 1 ? ` · Vague ${b.wave + 1}/${b.waveCount}` : '';
-    subtitle.textContent = SCENES[scene] + wave;
-    title.textContent = `Chapitre ${info.chapter} · Étape ${info.index}/10`;
-    bossBadge.hidden = !info.boss;
-    replayBadge.hidden = s.replay === null;
+    // Donjon en cours (ou qui vient de se terminer, le temps du récapitulatif)
+    const run = currentDungeon();
+    const dungeon = run ? `${DUNGEON_BY_ID[run.id].name} · ${TIERS[run.tier].name}` : b?.result && lastOutcome?.dungeon ? lastOutcome.dungeon : null;
+    const [dName, dTier] = dungeon ? dungeon.split(' · ') : [];
+    subtitle.textContent = (dungeon ? dTier : SCENES[scene]) + wave;
+    title.textContent = dungeon ? dName : `Chapitre ${info.chapter} · Étape ${info.index}/10`;
+    bossBadge.hidden = !!dungeon || !info.boss;
+    replayBadge.hidden = !dungeon && s.replay === null;
+    replayBadge.textContent = dungeon ? 'DONJON' : 'REJEU';
     const mask = s.stageStars[stage] ?? 0;
-    stageStarsEl.textContent = stage < s.stage ? starsText(mask) : '';
+    stageStarsEl.textContent = !dungeon && stage < s.stage ? starsText(mask) : '';
     stageStarsEl.setAttribute('aria-label', `${countStars(mask)} étoiles sur 3`);
     starTotal.textContent = String(totalStars(s));
     autoBtn.setAttribute('aria-pressed', String(s.auto));

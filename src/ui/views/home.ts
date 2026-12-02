@@ -2,13 +2,16 @@ import { CHAR_BY_ID, CHARACTERS } from '../../data/characters';
 import { BOND_MAX, heroLine } from '../../data/lines';
 import { sfx, vibrate } from '../../audio/sound';
 import { heroBond } from '../../game/bond';
+import { DUNGEONS, isBonusDay, runsLeft } from '../../game/dungeons';
 import { doneCount, ensureExpeditions } from '../../game/expeditions';
 import { featured } from '../../game/featured';
+import { offers } from '../../game/shop';
 import { idlePending } from '../../game/idle';
 import { ownedPower } from '../../game/stats';
 import { store } from '../../game/store';
 import { ambientLabel, ambientLayer, makeAlive, refreshAmbient } from '../ambient';
 import { openDialog } from '../dialog';
+import { openDungeons, openShop } from '../economy';
 import { fmt, fmtDuration, h, svg } from '../dom';
 import { openHeroDetail } from '../heroDetail';
 import { playBondScene, unseenBondScene } from '../bonds';
@@ -164,6 +167,25 @@ export function homeView(ctx: Ctx): View {
         h('span', { class: 'tile-icon' }, svg('<rect x="3" y="9" width="18" height="11" rx="2"/><path d="M3 13h18M5 9V7a3 3 0 013-3h8a3 3 0 013 3v2"/>')),
         h('strong', {}, idle.full ? 'Coffre plein !' : 'Coffre de patrouille'),
         h('span', { class: 'muted' }, `+${fmt(idle.gold)} or · +${idle.crystals} cristaux`),
+      ),
+    );
+    const runs = DUNGEONS.reduce((t, d) => t + runsLeft(s, d.id), 0);
+    const bonus = DUNGEONS.filter((d) => isBonusDay(d.id)).map((d) => (d.id === 'gold' ? 'or' : 'éclats'));
+    const deal = offers(s).find((o) => o.deal);
+    items.push(
+      h(
+        'button',
+        { class: `shortcut tile-dungeon${runs ? ' hot' : ''}`, type: 'button', onclick: () => openDungeons(ctx.go) },
+        h('span', { class: 'tile-icon' }, svg('<path d="M4 21V10l8-6 8 6v11"/><path d="M9 21v-6h6v6"/>')),
+        h('strong', {}, 'Donjons'),
+        h('span', { class: 'muted' }, runs ? `${runs} victoire${runs > 1 ? 's' : ''} possible${runs > 1 ? 's' : ''}${bonus.length ? ` · bonus ${bonus.join(', ')}` : ''}` : 'Reviens demain'),
+      ),
+      h(
+        'button',
+        { class: 'shortcut tile-shop', type: 'button', onclick: openShop },
+        h('span', { class: 'tile-icon' }, svg('<path d="M4 8h16l-1.5 12h-13z"/><path d="M9 8V6a3 3 0 016 0v2"/>')),
+        h('strong', {}, 'Boutique'),
+        h('span', { class: 'muted' }, deal ? `Promo : ${deal.name}` : 'Offres du jour'),
       ),
     );
     shortcuts.replaceChildren(...items);

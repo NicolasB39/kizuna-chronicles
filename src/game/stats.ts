@@ -1,7 +1,32 @@
 import { CHAR_BY_ID } from '../data/characters';
-import type { CharacterDef, OwnedHero, Rarity, Stats } from './types';
+import type { CharacterDef, GameState, OwnedHero, Rarity, Stats } from './types';
 
+/** Éveil par les doublons : jusqu'à 5★ */
 export const MAX_STARS = 5;
+/** Avec les éclats d'âme : éveil jusqu'à 5★, puis ascension jusqu'à 10 (◆) */
+export const MAX_ASCENSION = 10;
+
+const SHARD_BASE: Record<Rarity, number> = { R: 20, SR: 40, SSR: 70, UR: 100 };
+
+/** Éclats d'âme pour passer de `stars` à `stars + 1` (l'ascension coûte 50 % de plus) */
+export function awakenCost(def: CharacterDef, stars: number): number {
+  const base = SHARD_BASE[def.rarity] * (stars + 1);
+  return Math.round(stars >= MAX_STARS ? base * 1.5 : base);
+}
+
+export function canAwaken(s: GameState, id: string): boolean {
+  const h = s.heroes[id];
+  return !!h && h.stars < MAX_ASCENSION && s.shards >= awakenCost(CHAR_BY_ID[id], h.stars);
+}
+
+/** Éveille (ou fait monter en ascension) un héros avec des éclats d'âme */
+export function awaken(s: GameState, id: string): boolean {
+  if (!canAwaken(s, id)) return false;
+  const h = s.heroes[id];
+  s.shards -= awakenCost(CHAR_BY_ID[id], h.stars);
+  h.stars++;
+  return true;
+}
 
 export function maxLevel(stars: number): number {
   return 30 + 10 * stars;

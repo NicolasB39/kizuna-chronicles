@@ -69,44 +69,65 @@ function waveRoles(stage: number, n: number): Partial<Record<number, EnemyRole>>
   return roles;
 }
 
+export interface EnemyOpts {
+  stage: number;
+  wave: number;
+  /** Position dans la vague et taille de la vague (les premiers tiennent l'avant) */
+  i: number;
+  n: number;
+  name: string;
+  /** Multiplicateurs de stats : global, puis PV et ATQ en plus */
+  mult?: number;
+  hpMult?: number;
+  atkMult?: number;
+  boss?: boolean;
+  role?: EnemyRole;
+  charge?: string;
+}
+
+/** Crée un ennemi dont la force suit la courbe de difficulté de l'étape */
+export function makeEnemy(o: EnemyOpts): Unit {
+  const f = growth(o.stage);
+  const mult = o.mult ?? 1;
+  const [hpM, atkM, defM] = o.role ? ROLE_STATS[o.role] : [1, 1, 1];
+  const hp = Math.round(700 * f * mult * hpM * (o.hpMult ?? 1) * (o.boss ? 5.5 : 1));
+  return {
+    uid: `e${o.wave}-${o.i}`,
+    side: 'enemy',
+    row: o.boss || o.i < Math.ceil(o.n / 2) ? 'front' : 'back',
+    armor: 0,
+    name: o.name,
+    cls: 'enemy',
+    boss: !!o.boss,
+    role: o.role,
+    maxHp: hp,
+    hp,
+    atk: Math.round(60 * f * mult * atkM * (o.atkMult ?? 1) * (o.boss ? 2.1 : 1)),
+    def: Math.round(30 * f * mult * defM),
+    spd: 90 + ((o.stage + o.i * 7) % 15),
+    gauge: (o.i * 173) % 600,
+    energy: 0,
+    skill: o.boss ? { kind: 'storm', name: 'Fureur', power: 0.8 } : undefined,
+    ...freshStatus(),
+    charge: o.charge,
+  };
+}
+
 /**
  * Ennemis de l'étape, vague par vague.
  * Étape normale : une vague. Étape de boss : une vague de sbires, puis le boss seul.
  */
 export function makeWaves(stage: number): Unit[][] {
   const { chapter, boss } = stageInfo(stage);
-  const f = growth(stage);
   const count = chapter === 1 ? 3 : chapter <= 3 ? 4 : 5;
-  // Les premiers ennemis de chaque vague tiennent l'avant (la moitié, arrondie au-dessus)
-  const base = (wave: number, i: number, n: number, name: string, mult: number, isBoss = false, role?: EnemyRole): Unit => {
-    const [hpM, atkM, defM] = role ? ROLE_STATS[role] : [1, 1, 1];
-    const hp = Math.round(700 * f * mult * hpM * (isBoss ? 5.5 : 1));
-    const bossIdx = (chapter - 1) % BOSS_NAMES.length;
-    return {
-      uid: `e${wave}-${i}`,
-      side: 'enemy',
-      row: isBoss || i < Math.ceil(n / 2) ? 'front' : 'back',
-      armor: 0,
-      name,
-      cls: 'enemy',
-      boss: isBoss,
-      role,
-      maxHp: hp,
-      hp,
-      atk: Math.round(60 * f * mult * atkM * (isBoss ? 2.1 : 1)),
-      def: Math.round(30 * f * mult * defM),
-      spd: 90 + ((stage + i * 7) % 15),
-      gauge: (i * 173) % 600,
-      energy: 0,
-      skill: isBoss ? { kind: 'storm', name: 'Fureur', power: 0.8 } : undefined,
-      ...freshStatus(),
-      charge: isBoss ? BOSS_CHARGES[bossIdx] : undefined,
-    };
-  };
   const minions = (wave: number, n: number, mult: number) => {
     const roles = waveRoles(stage, n);
-    return Array.from({ length: n }, (_, i) => base(wave, i, n, ENEMY_NAMES[(stage * 3 + i) % ENEMY_NAMES.length], mult, false, roles[i]));
+    return Array.from({ length: n }, (_, i) => makeEnemy({ stage, wave, i, n, name: ENEMY_NAMES[(stage * 3 + i) % ENEMY_NAMES.length], mult, role: roles[i] }));
   };
   if (!boss) return [minions(0, count, 1)];
-  return [minions(0, Math.max(2, count - 1), 0.85), [base(1, 0, 1, BOSS_NAMES[(chapter - 1) % BOSS_NAMES.length], 1, true)]];
+  const bossIdx = (chapter - 1) % BOSS_NAMES.length;
+  return [
+    minions(0, Math.max(2, count - 1), 0.85),
+    [makeEnemy({ stage, wave: 1, i: 0, n: 1, name: BOSS_NAMES[bossIdx], boss: true, charge: BOSS_CHARGES[bossIdx] })],
+  ];
 }

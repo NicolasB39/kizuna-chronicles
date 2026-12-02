@@ -1,14 +1,14 @@
 import { CHAR_BY_ID, skillDescription } from '../data/characters';
 import { track } from '../game/quests';
 import { refreshHero } from '../game/runner';
-import { heroStats, levelCost, MAX_STARS, maxLevel, power } from '../game/stats';
+import { awaken, awakenCost, canAwaken, heroStats, levelCost, MAX_ASCENSION, MAX_STARS, maxLevel, power } from '../game/stats';
 import { store } from '../game/store';
 import { CLASS_LABEL } from '../game/types';
 import { sfx } from '../audio/sound';
 import { bondSection } from './bonds';
 import { openDialog } from './dialog';
 import { fmt, h } from './dom';
-import { goldIcon } from './icons';
+import { goldIcon, shardIcon } from './icons';
 import { portrait, rarityTag, starsEl } from './portrait';
 
 /** Combien de niveaux peut-on acheter, au plus `max`, avec l'or actuel */
@@ -44,6 +44,36 @@ export function openHeroDetail(id: string) {
   const def = CHAR_BY_ID[id];
   const { dialog, content } = openDialog(def.name, [], 'hero-detail');
 
+  /** Éveil (jusqu'à 5★) puis ascension (jusqu'à 5◆) avec les éclats d'âme */
+  function awakenSection(stars: number) {
+    if (stars >= MAX_ASCENSION) return h('div', { class: 'awaken-box' }, h('strong', {}, 'Ascension complète'), h('span', { class: 'muted' }, 'Ce héros a atteint sa puissance maximale.'));
+    const asc = stars >= MAX_STARS;
+    const cost = awakenCost(def, stars);
+    const have = store.s.shards;
+    return h(
+      'div',
+      { class: 'awaken-box' },
+      h('div', { class: 'awaken-head' }, h('strong', {}, asc ? `Ascension ${stars - MAX_STARS + 1}/5` : `Éveil ${stars + 1}/5`), h('span', { class: 'muted' }, '+10 niveaux max · stats +12 %')),
+      h(
+        'button',
+        {
+          class: 'btn primary',
+          type: 'button',
+          disabled: !canAwaken(store.s, id),
+          onclick: () => {
+            if (!awaken(store.s, id)) return;
+            store.commit();
+            sfx('levelup');
+            refreshHero(id);
+          },
+        },
+        asc ? 'Ascension' : 'Éveiller',
+        h('span', { class: 'cost' }, shardIcon(), `${fmt(have)} / ${fmt(cost)}`),
+      ),
+      have < cost ? h('span', { class: 'muted small' }, 'Gagne des éclats au Sanctuaire des âmes (Donjons) ou à la Boutique.') : null,
+    );
+  }
+
   function render() {
     const hero = store.s.heroes[id];
     const owned = !!hero;
@@ -63,7 +93,7 @@ export function openHeroDetail(id: string) {
           { class: 'hd-id' },
           h('p', { class: 'hd-title' }, def.title),
           h('p', {}, rarityTag(def.rarity), ' ', h('span', { class: `cls-name cls-${def.cls}` }, CLASS_LABEL[def.cls])),
-          starsEl(stars, MAX_STARS),
+          starsEl(stars),
           owned ? h('p', {}, `Niveau ${level} / ${cap}`) : h('p', { class: 'muted' }, 'Pas encore obtenu'),
           h('p', {}, h('span', { class: 'muted' }, 'Puissance '), h('strong', {}, fmt(power(st)))),
         ),
@@ -73,10 +103,16 @@ export function openHeroDetail(id: string) {
       owned ? bondSection(id) : null,
     ];
 
+    if (owned) parts.push(awakenSection(stars));
+
     if (owned) {
       if (level >= cap) {
         parts.push(
-          h('p', { class: 'muted center' }, stars < MAX_STARS ? 'Niveau maximum. Obtiens un doublon pour l’éveiller (+10 niveaux).' : 'Niveau maximum atteint.'),
+          h(
+            'p',
+            { class: 'muted center' },
+            stars < MAX_ASCENSION ? 'Niveau maximum. Éveille ce héros (doublon ou éclats d’âme) pour gagner 10 niveaux.' : 'Niveau maximum atteint.',
+          ),
         );
       } else {
         const one = affordable(id, 1);

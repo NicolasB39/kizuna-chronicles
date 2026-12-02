@@ -7,6 +7,7 @@ import { bankIdle } from './idle';
 import { track } from './quests';
 import { makeWaves, stageInfo, stageReward } from './stages';
 import { countStars, earnedStars, starCrystals } from './stars';
+import { completeDungeon, DUNGEON_BY_ID, makeDungeonWaves, runsLeft, TIERS, type DungeonRun } from './dungeons';
 import { heroStats } from './stats';
 import { store } from './store';
 
@@ -34,6 +35,9 @@ export interface Outcome {
   stars: number;
   newStars: number;
   replay: boolean;
+  /** Donjon terminé (« Mine d'or · Difficile »), sinon null ; éclats gagnés */
+  dungeon: string | null;
+  shards: number;
 }
 
 /** Étape du combat en cours : l'étape rejouée, sinon la progression */
@@ -43,9 +47,27 @@ export function battleStage() {
 
 /** Rejoue une étape déjà franchie pour ses étoiles (null : retour à la progression) */
 export function replayStage(stage: number | null) {
+  dungeonRun = null;
   store.s.replay = stage !== null && stage < store.s.stage ? stage : null;
   store.commit();
   restartBattle();
+}
+
+/** Donjon en cours (non sauvegardé : fermer l'appli ramène à la progression) */
+let dungeonRun: DungeonRun | null = null;
+
+export function currentDungeon() {
+  return dungeonRun;
+}
+
+/** Lance un donjon s'il reste des victoires possibles aujourd'hui */
+export function startDungeon(run: DungeonRun): boolean {
+  if (runsLeft(store.s, run.id) <= 0) return false;
+  dungeonRun = run;
+  store.s.replay = null;
+  store.commit();
+  restartBattle();
+  return true;
 }
 
 let battle: Battle | null = null;
@@ -140,7 +162,8 @@ export function restartBattle() {
   lastOutcome = null;
   pausedUntil = 0;
   const allies = makeAllies();
-  battle = allies.length ? new Battle(allies, makeWaves(battleStage())) : null;
+  const waves = dungeonRun ? makeDungeonWaves(store.s, dungeonRun) : makeWaves(battleStage());
+  battle = allies.length ? new Battle(allies, waves) : null;
   emit([]);
 }
 
@@ -166,7 +189,8 @@ function finish(b: Battle) {
   const s = store.s;
   const stage = battleStage();
   const replay = s.replay !== null;
-  const boss = stageInfo(stage).boss;
+  const run = dungeonRun;
+  const boss = !run && stageInfo(stage).boss;
   const mvp = mvpOf(b);
   const totalDamage = b.units.filter((u) => u.side === 'ally').reduce((t, u) => t + (b.dmgBy[u.uid] ?? 0), 0);
   const common = {
@@ -178,8 +202,27 @@ function finish(b: Battle) {
     boss,
     stage,
     replay,
+    dungeon: run ? `${DUNGEON_BY_ID[run.id].name} · ${TIERS[run.tier].name}` : null,
   };
   s.stats.maxCombo = Math.max(s.stats.maxCombo, b.maxCombo);
+  if (run) {
+    // Donjon : gains du donjon, pas d'étoiles ; le combat suivant reprend la progression
+    dungeonRun = null;
+    if (b.result === 'win') {
+      const r = completeDungeon(s, run);
+      s.stats.wins++;
+      track(s, 'wins');
+      track(s, 'dungeons');
+      const ids = b.units.filter((u) => u.side === 'ally' && u.heroId).map((u) => u.heroId!);
+      const bondUps = gainBond(s, ids, common.mvpId);
+      lastOutcome = { result: 'win', gold: r.gold, crystals: 0, shards: r.shards, ...common, bondUps, stars: 0, newStars: 0 };
+    } else {
+      lastOutcome = { result: 'lose', gold: 0, crystals: 0, shards: 0, ...common, bondUps: [], stars: 0, newStars: 0 };
+    }
+    store.commit();
+    nextTimer = window.setTimeout(restartBattle, b.result === 'win' ? 4200 : 2500);
+    return;
+  }
   if (b.result === 'win') {
     const r = stageReward(stage);
     // Étoiles : seules les nouvelles rapportent des cristaux
@@ -200,9 +243,9 @@ function finish(b: Battle) {
     track(s, 'wins');
     const ids = b.units.filter((u) => u.side === 'ally' && u.heroId).map((u) => u.heroId!);
     const bondUps = gainBond(s, ids, common.mvpId);
-    lastOutcome = { result: 'win', gold: r.gold, crystals, ...common, bondUps, stars, newStars };
+    lastOutcome = { result: 'win', gold: r.gold, crystals, shards: 0, ...common, bondUps, stars, newStars };
   } else {
-    lastOutcome = { result: 'lose', gold: 0, crystals: 0, ...common, bondUps: [], stars: 0, newStars: 0 };
+    lastOutcome = { result: 'lose', gold: 0, crystals: 0, shards: 0, ...common, bondUps: [], stars: 0, newStars: 0 };
   }
   // Fin du rejeu (victoire ou défaite) : le combat suivant reprend la progression
   s.replay = null;

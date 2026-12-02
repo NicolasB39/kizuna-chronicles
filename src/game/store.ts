@@ -11,6 +11,7 @@ export function defaultState(now = Date.now()): GameState {
     savedAt: now,
     gold: 500,
     crystals: 1500,
+    shards: 0,
     heroes: Object.fromEntries(STARTERS.map((id) => [id, { id, level: 1, stars: 0 }])),
     team: [...sortByRow(STARTERS), null, null],
     formation: 'wall',

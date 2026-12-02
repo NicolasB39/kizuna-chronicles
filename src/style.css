@@ -726,7 +726,7 @@ button {
   background: linear-gradient(90deg, #ff4d8d, var(--gold));
 }
 
-.stars {
+.awaken {
   color: var(--gold);
   letter-spacing: 2px;
   text-shadow: 0 0 8px rgb(255 207 90 / 0.5);
@@ -3668,4 +3668,180 @@ dialog.dlg {
 
 .stage-cell:disabled {
   opacity: 0.35;
+}
+
+/* ---------- Éveil, donjons, boutique ---------- */
+
+.awaken .ascension {
+  color: #cdb6ff;
+  text-shadow: 0 0 8px rgb(177 140 255 / 0.6);
+}
+
+.awaken-box {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgb(177 140 255 / 0.14), rgb(127 240 220 / 0.06));
+  border: 1px solid rgb(177 140 255 / 0.35);
+}
+
+.awaken-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.awaken-head .muted,
+.awaken-box .small {
+  font-size: 0.78rem;
+}
+
+.balance {
+  justify-content: center;
+  gap: 6px;
+  font-weight: 800;
+}
+
+.balance .icon + .icon,
+.balance svg:not(:first-child) {
+  margin-left: 8px;
+}
+
+.dungeon {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+}
+
+.dungeon-gold {
+  background: linear-gradient(135deg, rgb(255 211 110 / 0.14), transparent 70%), var(--glass);
+}
+
+.dungeon-soul {
+  background: linear-gradient(135deg, rgb(177 140 255 / 0.18), transparent 70%), var(--glass);
+}
+
+.dungeon-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dungeon-head .runs {
+  margin-left: auto;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.bonus-tag,
+.deal-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #3a2600;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.tier-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tier {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  padding: 8px 4px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: rgb(255 255 255 / 0.04);
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+.tier strong {
+  font-size: 0.85rem;
+}
+
+.tier-1 {
+  border-color: rgb(255 211 110 / 0.45);
+}
+
+.tier-2 {
+  border-color: rgb(255 59 92 / 0.55);
+}
+
+.tier:disabled,
+.offer:disabled {
+  opacity: 0.45;
+}
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.offer {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  padding: 14px 8px 10px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  color: var(--text);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.offer.deal {
+  border-color: rgb(255 211 110 / 0.6);
+  box-shadow: 0 0 16px -6px rgb(255 211 110 / 0.8);
+}
+
+.offer .deal-tag {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.offer-icon .icon {
+  width: 30px;
+  height: 30px;
+}
+
+.offer .price {
+  font-weight: 800;
+}
+
+.offer .stock {
+  font-size: 0.72rem;
+}
+
+.shortcut.tile-dungeon .tile-icon {
+  background: rgb(255 211 110 / 0.18);
+  color: var(--gold);
+}
+
+.shortcut.tile-shop .tile-icon {
+  background: rgb(255 143 208 / 0.18);
+  color: var(--accent);
+}
+
+.recap-gain {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1.1rem;
+  font-weight: 800;
 }
