@@ -2,6 +2,7 @@ import { CHAR_BY_ID } from '../data/characters';
 import { Battle, freshStatus, type BattleEvent, type Unit } from './battle';
 import { DUO_ATK_BONUS } from '../data/lines';
 import { activeDuos, BOND_STAT_BONUS, gainBond, heroBond } from './bond';
+import { FORMATION_BY_ID, rowOf, type Row } from './formations';
 import { bankIdle } from './idle';
 import { track } from './quests';
 import { makeWaves, stageInfo, stageReward } from './stages';
@@ -36,16 +37,18 @@ let pausedUntil = 0;
 const listeners = new Set<Listener>();
 export let lastOutcome: Outcome | null = null;
 
-/** Stats de combat d'un héros : niveau et éveil, plus les bonus de lien et de duo */
-function battleStats(id: string) {
+/** Stats de combat d'un héros : niveau et éveil, plus les bonus de lien, de duo et de formation */
+function battleStats(id: string, row: Row) {
   const s = store.s;
   const h = s.heroes[id];
   const st = heroStats(CHAR_BY_ID[id], h.level, h.stars);
   const bond = 1 + heroBond(s, id).level * BOND_STAT_BONUS;
   const duo = activeDuos(s.team).some((d) => d.a === id || d.b === id) ? 1 + DUO_ATK_BONUS : 1;
+  const f = FORMATION_BY_ID[s.formation];
+  const form = 1 + (row === 'front' ? f.frontAtk : f.backAtk);
   return {
     hp: Math.round(st.hp * bond),
-    atk: Math.round(st.atk * bond * duo),
+    atk: Math.round(st.atk * bond * duo * form),
     def: Math.round(st.def * bond),
     spd: st.spd,
   };
@@ -53,13 +56,17 @@ function battleStats(id: string) {
 
 function makeAllies(): Unit[] {
   const s = store.s;
+  const f = FORMATION_BY_ID[s.formation];
   return s.team.flatMap((id, i) => {
     if (!id || !s.heroes[id]) return [];
     const def = CHAR_BY_ID[id];
-    const st = battleStats(id);
+    const row = rowOf(i, f);
+    const st = battleStats(id, row);
     return [{
       uid: `a${i}`,
       side: 'ally' as const,
+      row,
+      armor: row === 'front' ? f.frontDr : 0,
       name: def.name,
       cls: def.cls,
       heroId: id,
@@ -84,9 +91,9 @@ export function getBattle() {
 export function refreshHero(id: string) {
   const h = store.s.heroes[id];
   if (!battle || battle.result || !h) return;
-  const st = battleStats(id);
   for (const u of battle.units) {
     if (u.heroId !== id || u.hp <= 0) continue;
+    const st = battleStats(id, u.row);
     u.hp = Math.round((u.hp / u.maxHp) * st.hp);
     u.maxHp = st.hp;
     u.atk = st.atk;

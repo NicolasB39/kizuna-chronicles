@@ -46,11 +46,14 @@ export function makeWaves(stage: number): Unit[][] {
   const { chapter, boss } = stageInfo(stage);
   const f = growth(stage);
   const count = chapter === 1 ? 3 : chapter <= 3 ? 4 : 5;
-  const base = (wave: number, i: number, name: string, mult: number, isBoss = false): Unit => {
+  // Les premiers ennemis de chaque vague tiennent l'avant (la moitié, arrondie au-dessus)
+  const base = (wave: number, i: number, n: number, name: string, mult: number, isBoss = false): Unit => {
     const hp = Math.round(700 * f * mult * (isBoss ? 5.5 : 1));
     return {
       uid: `e${wave}-${i}`,
       side: 'enemy',
+      row: isBoss || i < Math.ceil(n / 2) ? 'front' : 'back',
+      armor: 0,
       name,
       cls: 'enemy',
       boss: isBoss,
@@ -66,7 +69,7 @@ export function makeWaves(stage: number): Unit[][] {
     };
   };
   const minions = (wave: number, n: number, mult: number) =>
-    Array.from({ length: n }, (_, i) => base(wave, i, ENEMY_NAMES[(stage * 3 + i) % ENEMY_NAMES.length], mult));
+    Array.from({ length: n }, (_, i) => base(wave, i, n, ENEMY_NAMES[(stage * 3 + i) % ENEMY_NAMES.length], mult));
   if (!boss) return [minions(0, count, 1)];
-  return [minions(0, Math.max(2, count - 1), 0.85), [base(1, 0, BOSS_NAMES[(chapter - 1) % BOSS_NAMES.length], 1, true)]];
+  return [minions(0, Math.max(2, count - 1), 0.85), [base(1, 0, 1, BOSS_NAMES[(chapter - 1) % BOSS_NAMES.length], 1, true)]];
 }

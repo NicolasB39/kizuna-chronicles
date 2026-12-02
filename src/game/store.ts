@@ -1,5 +1,6 @@
 import { CHAR_BY_ID, STARTERS } from '../data/characters';
 import { ensureDaily, todayKey } from './quests';
+import { CLASS_ORDER, FORMATION_BY_ID } from './formations';
 import type { GameState } from './types';
 
 const KEY = 'kizuna-save-v1';
@@ -11,7 +12,8 @@ export function defaultState(now = Date.now()): GameState {
     gold: 500,
     crystals: 1500,
     heroes: Object.fromEntries(STARTERS.map((id) => [id, { id, level: 1, stars: 0 }])),
-    team: [...STARTERS, null, null],
+    team: [...sortByRow(STARTERS), null, null],
+    formation: 'wall',
     stage: 1,
     pity: { sinceSR: 0, sinceUR: 0, total: 0 },
     idleClaimedAt: now,
@@ -45,6 +47,9 @@ export function normalize(raw: unknown): GameState {
   // Héros disparus du roster (personnage renommé ou supprimé) : on les retire
   s.heroes = Object.fromEntries(Object.entries(s.heroes ?? {}).filter(([id]) => id in CHAR_BY_ID));
   s.team = Array.from({ length: 5 }, (_, i) => s.team?.[i] ?? null).map((id) => (id && s.heroes[id] ? id : null));
+  if (!Object.hasOwn(FORMATION_BY_ID, s.formation)) s.formation = 'wall';
+  // Sauvegardes d'avant les formations : tanks devant, soigneurs derrière
+  if (r.formation === undefined) s.team = [...sortByRow(s.team.filter((id): id is string => !!id)), ...s.team.filter((id) => !id)];
   return s;
 }
 
@@ -100,3 +105,8 @@ export const store = {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') persist();
 });
+
+/** Trie des héros pour le placement : tanks, attaquants, soutiens, soigneurs */
+export function sortByRow(ids: string[]): string[] {
+  return [...ids].sort((a, b) => CLASS_ORDER[CHAR_BY_ID[a].cls] - CLASS_ORDER[CHAR_BY_ID[b].cls]);
+}

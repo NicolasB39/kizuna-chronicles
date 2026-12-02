@@ -14,14 +14,35 @@ import { crystalIcon, goldIcon, icon } from '../icons';
 import { reducedMotion } from '../motion';
 import { portrait } from '../portrait';
 import type { Ctx, View } from '../view';
+import type { Row } from '../../game/formations';
 
 
 /** Un décor par chapitre, en boucle (couleurs et reliefs définis dans style.css) */
 const SCENES = ['Forêt de bambous', 'Temple au crépuscule', 'Cols enneigés', 'Cratère ardent', 'Cité nocturne'];
 
 /** Ligne de front en diagonale : héros en bas à gauche, ennemis en haut à droite (gauche en %, haut en px) */
-const ALLY_SLOTS: [number, number][] = [[6, 196], [27, 226], [48, 256], [3, 312], [24, 342]];
-const ENEMY_SLOTS: [number, number][] = [[60, 34], [80, 78], [52, 126], [74, 170], [34, 50]];
+type Pos = [number, number];
+/** Positions par rang et par nombre d'unités : l'avant de chaque camp fait face à l'autre */
+const ALLY_SLOTS: Record<Row, Pos[][]> = {
+  front: [[], [[30, 214]], [[18, 200], [42, 230]], [[6, 186], [28, 214], [50, 242]]],
+  back: [[], [[16, 314]], [[8, 306], [30, 334]], [[2, 294], [22, 318], [42, 342]], [[0, 282], [17, 302], [34, 322], [51, 342]]],
+};
+const ENEMY_SLOTS: Record<Row, Pos[][]> = {
+  front: [[], [[56, 140]], [[48, 124], [70, 156]], [[40, 112], [60, 140], [80, 168]]],
+  back: [[], [[70, 40]], [[60, 28], [80, 60]], [[50, 20], [65, 44], [80, 68]]],
+};
+
+/** Place chaque unité d'un camp selon son rang */
+function placeUnits(units: Unit[], slots: Record<Row, Pos[][]>): Map<Unit, Pos> {
+  const out = new Map<Unit, Pos>();
+  for (const row of ['front', 'back'] as const) {
+    const list = units.filter((u) => u.row === row);
+    const table = slots[row];
+    const pos = table[Math.min(list.length, table.length - 1)];
+    list.forEach((u, i) => out.set(u, pos[i % pos.length]));
+  }
+  return out;
+}
 const CUTIN_MS = 950;
 
 const STATUS_ICONS = {
@@ -205,8 +226,10 @@ export function combatView(ctx: Ctx): View {
         nodes.delete(uid);
       }
     }
-    b.units.filter((u) => u.side === 'enemy').forEach((u, i) => {
-      const n = unitEl(u, ENEMY_SLOTS[i % ENEMY_SLOTS.length]);
+    const enemies = b.units.filter((u) => u.side === 'enemy');
+    const where = placeUnits(enemies, ENEMY_SLOTS);
+    enemies.forEach((u) => {
+      const n = unitEl(u, where.get(u)!);
       nodes.set(u.uid, n);
       field.append(n);
     });
@@ -232,8 +255,10 @@ export function combatView(ctx: Ctx): View {
     battleBox.hidden = !b;
     empty.hidden = !!b;
     if (!b) return;
-    b.units.filter((u) => u.side === 'ally').forEach((u, i) => {
-      const n = unitEl(u, ALLY_SLOTS[i]);
+    const allies = b.units.filter((u) => u.side === 'ally');
+    const where = placeUnits(allies, ALLY_SLOTS);
+    allies.forEach((u) => {
+      const n = unitEl(u, where.get(u)!);
       nodes.set(u.uid, n);
       field.append(n);
       const def = CHAR_BY_ID[u.heroId!];

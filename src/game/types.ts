@@ -1,3 +1,5 @@
+import type { FormationId } from './formations';
+
 export type Rarity = 'R' | 'SR' | 'SSR' | 'UR';
 export type HeroClass = 'atk' | 'tank' | 'heal' | 'sup';
 export type SkillKind = 'strike' | 'storm' | 'guard' | 'heal' | 'anthem';
@@ -40,6 +42,8 @@ export interface GameState {
   crystals: number;
   heroes: Record<string, OwnedHero>;
   team: (string | null)[];
+  /** Formation : les premiers emplacements de l'équipe forment l'avant */
+  formation: FormationId;
   /** Étape en cours de combat (la plus haute étape battue = stage - 1) */
   stage: number;
   pity: { sinceSR: number; sinceUR: number; total: number };

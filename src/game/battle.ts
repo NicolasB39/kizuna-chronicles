@@ -1,8 +1,13 @@
+import type { Row } from './formations';
 import type { HeroClass, SkillDef } from './types';
 
 export interface Unit {
   uid: string;
   side: 'ally' | 'enemy';
+  /** Rang : l'avant prend les coups tant qu'il tient */
+  row: Row;
+  /** Réduction de dégâts permanente (bonus de formation), 0 à 1 */
+  armor: number;
   name: string;
   cls: HeroClass | 'enemy';
   heroId?: string;
@@ -46,6 +51,9 @@ export const TIME_LIMIT = 150_000;
 export const BOSS_PHASES = 3;
 const STUN_MS = 4000;
 const ENRAGE_MS = 8000;
+/** Chance de viser l'arrière : ennemi placé à l'arrière, boss en phase 2 ou plus */
+const FLANK_BACK = 0.3;
+const FLANK_BOSS = 0.3;
 
 /** Champs communs à toutes les unités au début d'un combat */
 export function freshStatus() {
@@ -173,18 +181,20 @@ export class Battle {
     u.energy = Math.min(100, u.energy + 25);
   }
 
+  /**
+   * Attaque normale : on frappe l'avant adverse tant qu'il reste quelqu'un debout.
+   * La provocation prime ; les ennemis de l'arrière et le boss enragé (phase 2+)
+   * contournent parfois l'avant pour viser l'arrière.
+   */
   private pickTarget(u: Unit, foes: Unit[]): Unit {
     const taunting = foes.find((f) => f.tauntUntil > this.time);
     if (taunting) return taunting;
-    if (u.side === 'ally') return lowestHp(foes);
-    // Les ennemis visent plus souvent les tanks
-    const weights = foes.map((f) => (f.cls === 'tank' ? 3 : 1));
-    let r = this.rand() * weights.reduce((a, b) => a + b, 0);
-    for (let i = 0; i < foes.length; i++) {
-      r -= weights[i];
-      if (r <= 0) return foes[i];
-    }
-    return foes[foes.length - 1];
+    const front = foes.filter((f) => f.row === 'front');
+    const back = foes.filter((f) => f.row === 'back');
+    if (u.side === 'ally') return lowestHp(front.length ? front : foes);
+    const flank = u.boss ? (u.phase >= 2 ? FLANK_BOSS : 0) : u.row === 'back' ? FLANK_BACK : 0;
+    const pool = back.length && (!front.length || this.rand() < flank) ? back : front;
+    return pool[Math.floor(this.rand() * pool.length)];
   }
 
   private hit(src: Unit, target: Unit, mult: number) {
@@ -194,6 +204,7 @@ export class Battle {
     const crit = this.rand() < 0.1;
     if (crit) raw *= 1.5;
     if (target.drUntil > this.time) raw *= 1 - target.dr;
+    raw *= 1 - target.armor;
     const broken = target.stunUntil > this.time;
     if (broken) raw *= 2;
     const amount = Math.max(1, Math.round(raw));

@@ -115,7 +115,10 @@ function go(tab: Tab) {
     if (!first) focusHeading();
     return;
   }
-  document.startViewTransition(() => mount(tab)).finished.finally(focusHeading);
+  const vt = document.startViewTransition(() => mount(tab));
+  // Transition interrompue (fenêtre redimensionnée, appli en arrière-plan) : l'écran change quand même
+  vt.ready.catch(() => {});
+  vt.finished.finally(focusHeading);
 }
 
 let prevGold = store.s.gold;

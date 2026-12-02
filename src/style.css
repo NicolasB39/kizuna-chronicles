@@ -1952,10 +1952,84 @@ button {
 
 /* ---------- Équipe ---------- */
 
+/* Rangs : chaque emplacement garde la largeur d'un cinquième, rangée centrée */
 .team-slots {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: flex;
+  justify-content: center;
   gap: 8px;
+}
+
+.team-slots > .slot {
+  flex: 0 0 calc((100% - 32px) / 5);
+  min-width: 0;
+}
+
+.team-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+}
+
+.team-row.front {
+  background: linear-gradient(180deg, rgb(255 143 208 / 0.1), transparent);
+  border-color: rgb(255 143 208 / 0.3);
+}
+
+.team-row.back {
+  background: linear-gradient(180deg, rgb(177 140 255 / 0.08), transparent);
+}
+
+.row-label {
+  padding-left: 4px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.team-row.front .row-label {
+  color: var(--accent);
+}
+
+.team-row.back .row-label {
+  color: #cdb6ff;
+}
+
+.row-label small {
+  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.formation-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.formation-seg button {
+  display: grid;
+  gap: 1px;
+  min-height: 48px;
+  padding: 4px;
+}
+
+.formation-seg button small {
+  font-size: 0.7rem;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.formation-seg button:disabled {
+  opacity: 0.45;
+}
+
+.formation-info {
+  margin: -4px 0 0;
+  font-size: 0.85rem;
+  text-align: center;
 }
 
 .slot.empty {
