@@ -14,6 +14,8 @@ export function defaultState(now = Date.now()): GameState {
     heroes: Object.fromEntries(STARTERS.map((id) => [id, { id, level: 1, stars: 0 }])),
     team: [...sortByRow(STARTERS), null, null],
     formation: 'wall',
+    stageStars: {},
+    replay: null,
     stage: 1,
     pity: { sinceSR: 0, sinceUR: 0, total: 0 },
     idleClaimedAt: now,
@@ -48,6 +50,9 @@ export function normalize(raw: unknown): GameState {
   s.heroes = Object.fromEntries(Object.entries(s.heroes ?? {}).filter(([id]) => id in CHAR_BY_ID));
   s.team = Array.from({ length: 5 }, (_, i) => s.team?.[i] ?? null).map((id) => (id && s.heroes[id] ? id : null));
   if (!Object.hasOwn(FORMATION_BY_ID, s.formation)) s.formation = 'wall';
+  s.stageStars = { ...s.stageStars };
+  // Un rejeu ne survit pas à la fermeture de l'appli : on reprend la progression
+  s.replay = null;
   // Sauvegardes d'avant les formations : tanks devant, soigneurs derrière
   if (r.formation === undefined) s.team = [...sortByRow(s.team.filter((id): id is string => !!id)), ...s.team.filter((id) => !id)];
   return s;

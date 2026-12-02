@@ -3458,3 +3458,214 @@ dialog.dlg {
 .intro-body:focus:not(:focus-visible) {
   outline: none;
 }
+
+/* ---------- Attaques chargées, rôles ennemis, étoiles ---------- */
+
+.replay-badge {
+  padding: 2px 9px;
+  border-radius: 7px;
+  background: var(--grad);
+  color: #0a0b1d;
+  font-weight: 800;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+}
+
+.stage-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.stage-stars,
+.cell-stars,
+.banner-stars,
+.recap-stars,
+.star-icon {
+  color: var(--gold);
+  letter-spacing: 0.08em;
+}
+
+.stage-stars {
+  font-size: 0.85rem;
+}
+
+.stages-btn {
+  flex: none;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.banner-stars {
+  display: block;
+  margin-top: 2px;
+  font-size: 1.1rem;
+}
+
+.recap-stars {
+  font-size: 1.6rem;
+  text-shadow: 0 0 14px rgb(255 211 110 / 0.7);
+}
+
+/* Compte à rebours de l'attaque chargée : fine barre sous la rupture */
+.charge-bar {
+  height: 4px;
+  margin-top: 2px;
+}
+
+.charge-bar[hidden] {
+  display: none;
+}
+
+.charge-bar i {
+  background: linear-gradient(90deg, #ff3b5c, #ff7a45);
+}
+
+.break-bar.charging {
+  box-shadow: 0 0 10px rgb(255 211 110 / 0.7);
+}
+
+.unit.boss.charging .enemy-face {
+  animation: charge-glow 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes charge-glow {
+  from {
+    box-shadow: 0 0 0 2px rgb(255 59 92 / 0.6), 0 0 14px rgb(255 59 92 / 0.5);
+  }
+  to {
+    box-shadow: 0 0 0 4px rgb(255 59 92 / 0.9), 0 0 32px rgb(255 59 92 / 0.9);
+  }
+}
+
+/* Badge de rôle sur les ennemis */
+.role-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid #14122c;
+  color: #fff;
+}
+
+.role-badge .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+
+.role-healer {
+  background: #2fbf71;
+}
+
+.role-guardian {
+  background: #4a8cff;
+}
+
+.role-archer {
+  background: #e0812e;
+}
+
+/* Conseil sous l'arène */
+.tip-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--glass);
+  border: 1px solid rgb(255 211 110 / 0.4);
+}
+
+.tip-card[hidden] {
+  display: none;
+}
+
+.tip-card p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.tip-tag {
+  align-self: start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(255 211 110 / 0.18);
+  color: var(--gold);
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+/* Fenêtre des étapes */
+.star-rules {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.88rem;
+}
+
+.star-rules li {
+  display: flex;
+  gap: 8px;
+}
+
+.chapter-stars {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.chapter-head {
+  display: flex;
+  justify-content: space-between;
+}
+
+.stage-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.stage-cell {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  padding: 6px 2px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  color: var(--text);
+}
+
+.stage-cell strong {
+  font-size: 0.85rem;
+}
+
+.stage-cell .cell-stars {
+  font-size: 0.72rem;
+}
+
+.stage-cell.boss strong {
+  color: #ff8fa3;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+}
+
+.stage-cell.playing {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 1px var(--teal);
+}
+
+.stage-cell:disabled {
+  opacity: 0.35;
+}

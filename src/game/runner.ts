@@ -6,6 +6,7 @@ import { FORMATION_BY_ID, rowOf, type Row } from './formations';
 import { bankIdle } from './idle';
 import { track } from './quests';
 import { makeWaves, stageInfo, stageReward } from './stages';
+import { countStars, earnedStars, starCrystals } from './stars';
 import { heroStats } from './stats';
 import { store } from './store';
 
@@ -28,6 +29,23 @@ export interface Outcome {
   boss: boolean;
   /** Héros dont le lien a monté d'un niveau */
   bondUps: { id: string; level: number }[];
+  /** Étape jouée, étoiles de ce combat (masque) et nombre de nouvelles étoiles */
+  stage: number;
+  stars: number;
+  newStars: number;
+  replay: boolean;
+}
+
+/** Étape du combat en cours : l'étape rejouée, sinon la progression */
+export function battleStage() {
+  return store.s.replay ?? store.s.stage;
+}
+
+/** Rejoue une étape déjà franchie pour ses étoiles (null : retour à la progression) */
+export function replayStage(stage: number | null) {
+  store.s.replay = stage !== null && stage < store.s.stage ? stage : null;
+  store.commit();
+  restartBattle();
 }
 
 let battle: Battle | null = null;
@@ -122,7 +140,7 @@ export function restartBattle() {
   lastOutcome = null;
   pausedUntil = 0;
   const allies = makeAllies();
-  battle = allies.length ? new Battle(allies, makeWaves(store.s.stage)) : null;
+  battle = allies.length ? new Battle(allies, makeWaves(battleStage())) : null;
   emit([]);
 }
 
@@ -146,7 +164,9 @@ function mvpOf(b: Battle): Unit | null {
 
 function finish(b: Battle) {
   const s = store.s;
-  const boss = stageInfo(s.stage).boss;
+  const stage = battleStage();
+  const replay = s.replay !== null;
+  const boss = stageInfo(stage).boss;
   const mvp = mvpOf(b);
   const totalDamage = b.units.filter((u) => u.side === 'ally').reduce((t, u) => t + (b.dmgBy[u.uid] ?? 0), 0);
   const common = {
@@ -156,23 +176,36 @@ function finish(b: Battle) {
     totalDamage,
     maxCombo: b.maxCombo,
     boss,
+    stage,
+    replay,
   };
   s.stats.maxCombo = Math.max(s.stats.maxCombo, b.maxCombo);
   if (b.result === 'win') {
-    const r = stageReward(s.stage);
+    const r = stageReward(stage);
+    // Étoiles : seules les nouvelles rapportent des cristaux
+    const stars = earnedStars(b, boss);
+    const prev = s.stageStars[stage] ?? 0;
+    const newStars = countStars(stars & ~prev);
+    s.stageStars[stage] = prev | stars;
+    // En rejeu, l'étape ne rapporte que l'or et les cristaux des nouvelles étoiles
+    const crystals = (replay ? 0 : r.crystals) + newStars * starCrystals(boss);
     s.gold += r.gold;
-    s.crystals += r.crystals;
-    bankIdle(s); // le nouveau taux du coffre ne compte qu'à partir de maintenant
-    s.stage++;
+    s.crystals += crystals;
+    if (!replay) {
+      bankIdle(s); // le nouveau taux du coffre ne compte qu'à partir de maintenant
+      s.stage++;
+    }
     s.stats.wins++;
     if (boss) s.stats.bossWins++;
     track(s, 'wins');
     const ids = b.units.filter((u) => u.side === 'ally' && u.heroId).map((u) => u.heroId!);
     const bondUps = gainBond(s, ids, common.mvpId);
-    lastOutcome = { result: 'win', ...r, ...common, bondUps };
+    lastOutcome = { result: 'win', gold: r.gold, crystals, ...common, bondUps, stars, newStars };
   } else {
-    lastOutcome = { result: 'lose', gold: 0, crystals: 0, ...common, bondUps: [] };
+    lastOutcome = { result: 'lose', gold: 0, crystals: 0, ...common, bondUps: [], stars: 0, newStars: 0 };
   }
+  // Fin du rejeu (victoire ou défaite) : le combat suivant reprend la progression
+  s.replay = null;
   store.commit();
   // Après un boss, on laisse le temps de voir le récapitulatif
   nextTimer = window.setTimeout(restartBattle, b.result === 'win' ? (boss ? 4200 : 1800) : 2500);

@@ -33,7 +33,17 @@ export interface Unit {
   breakVal: number;
   phase: number;
   enrageUntil: number;
+  /** Nombre d'actions effectuées (rythme des rôles et des charges du boss) */
+  acts: number;
+  /** Ennemi : rôle particulier */
+  role?: EnemyRole;
+  /** Boss : nom de son attaque chargée, et fin de la charge en cours (0 = pas de charge) */
+  charge?: string;
+  chargeUntil: number;
 }
+
+/** Guérisseur : soigne les siens ; gardien : provoque ; archer : vise souvent l'arrière */
+export type EnemyRole = 'healer' | 'guardian' | 'archer';
 
 export type BattleEvent =
   | { t: 'act'; src: string; target: string }
@@ -44,7 +54,13 @@ export type BattleEvent =
   | { t: 'death'; target: string }
   | { t: 'phase'; target: string; phase: number }
   | { t: 'break'; target: string }
-  | { t: 'wave'; wave: number };
+  | { t: 'wave'; wave: number }
+  /** Le boss prépare son attaque chargée (annoncée à l'avance) */
+  | { t: 'charge'; src: string; name: string }
+  /** L'attaque chargée part : elle frappe tous les héros */
+  | { t: 'release'; src: string; name: string }
+  /** La rupture a interrompu l'attaque chargée */
+  | { t: 'interrupt'; target: string };
 
 const STEP = 50;
 export const TIME_LIMIT = 150_000;
@@ -54,10 +70,18 @@ const ENRAGE_MS = 8000;
 /** Chance de viser l'arrière : ennemi placé à l'arrière, boss en phase 2 ou plus */
 const FLANK_BACK = 0.3;
 const FLANK_BOSS = 0.3;
+const FLANK_ARCHER = 0.5;
+/** Attaque chargée du boss : durée d'annonce, rythme, puissance, rupture accélérée pendant la charge */
+export const CHARGE_MS = 3000;
+const CHARGE_EVERY = 4;
+const CHARGE_MULT = 2.0;
+const CHARGE_BREAK = 1.5;
+/** Soin du guérisseur ennemi, en part des PV max de la cible */
+const HEALER_POWER = 0.07;
 
 /** Champs communs à toutes les unités au début d'un combat */
 export function freshStatus() {
-  return { tauntUntil: 0, drUntil: 0, dr: 0, buffUntil: 0, buff: 0, stunUntil: 0, breakVal: 0, phase: 1, enrageUntil: 0 };
+  return { tauntUntil: 0, drUntil: 0, dr: 0, buffUntil: 0, buff: 0, stunUntil: 0, breakVal: 0, phase: 1, enrageUntil: 0, acts: 0, chargeUntil: 0 };
 }
 
 export class Battle {
@@ -144,6 +168,11 @@ export class Battle {
       if (u.hp <= 0) continue;
       // Fin de rupture : la jauge repart de zéro
       if (u.boss && u.breakVal >= 100 && u.stunUntil <= this.time) u.breakVal = 0;
+      // Fin de l'annonce : l'attaque chargée part
+      if (u.chargeUntil && this.time >= u.chargeUntil) {
+        this.release(u);
+        if (this.checkEnd()) return;
+      }
       u.gauge += (u.spd * STEP) / 100;
       if (u.gauge >= 1000) {
         u.gauge -= 1000;
@@ -168,7 +197,14 @@ export class Battle {
 
   private act(u: Unit) {
     const foes = this.alive(u.side === 'ally' ? 'enemy' : 'ally');
-    if (!foes.length) return;
+    if (!foes.length || u.chargeUntil) return; // en pleine charge : le boss ne fait rien d'autre
+    u.acts++;
+    if (u.charge && u.acts % CHARGE_EVERY === CHARGE_EVERY - 1) {
+      u.chargeUntil = this.time + CHARGE_MS;
+      this.events.push({ t: 'charge', src: u.uid, name: u.charge });
+      return;
+    }
+    if (u.role && this.roleAction(u)) return;
     const autoUlt = u.side === 'enemy' || !this.manual;
     if (u.skill && u.energy >= 100 && autoUlt) {
       u.energy = 0;
@@ -179,6 +215,33 @@ export class Battle {
     this.events.push({ t: 'act', src: u.uid, target: target.uid });
     this.hit(u, target, 1);
     u.energy = Math.min(100, u.energy + 25);
+  }
+
+  /** Action propre au rôle d'un ennemi ; renvoie true si elle remplace l'attaque */
+  private roleAction(u: Unit): boolean {
+    if (u.role === 'healer' && u.acts % 3 === 0) {
+      const hurt = lowestHp(this.alive(u.side));
+      if (hurt.hp / hurt.maxHp < 0.8) {
+        this.events.push({ t: 'status', target: u.uid, text: 'Soin' });
+        this.heal(hurt, hurt.maxHp * HEALER_POWER);
+        return true;
+      }
+    }
+    if (u.role === 'guardian' && u.acts % 4 === 1) {
+      u.tauntUntil = this.time + 3000;
+      u.dr = 0.2;
+      u.drUntil = this.time + 3000;
+      this.events.push({ t: 'status', target: u.uid, text: 'Provocation' });
+      return true;
+    }
+    return false;
+  }
+
+  /** L'attaque chargée du boss frappe tous les héros */
+  private release(u: Unit) {
+    u.chargeUntil = 0;
+    this.events.push({ t: 'release', src: u.uid, name: u.charge ?? '' });
+    for (const a of this.alive(u.side === 'ally' ? 'enemy' : 'ally')) this.hit(u, a, CHARGE_MULT);
   }
 
   /**
@@ -192,7 +255,7 @@ export class Battle {
     const front = foes.filter((f) => f.row === 'front');
     const back = foes.filter((f) => f.row === 'back');
     if (u.side === 'ally') return lowestHp(front.length ? front : foes);
-    const flank = u.boss ? (u.phase >= 2 ? FLANK_BOSS : 0) : u.row === 'back' ? FLANK_BACK : 0;
+    const flank = u.boss ? (u.phase >= 2 ? FLANK_BOSS : 0) : u.role === 'archer' ? FLANK_ARCHER : u.row === 'back' ? FLANK_BACK : 0;
     const pool = back.length && (!front.length || this.rand() < flank) ? back : front;
     return pool[Math.floor(this.rand() * pool.length)];
   }
@@ -218,9 +281,15 @@ export class Battle {
     if (target.boss && target.hp > 0) {
       // Jauge de rupture : les ultimes et les critiques la remplissent plus vite
       if (!broken && target.breakVal < 100) {
-        target.breakVal = Math.min(100, target.breakVal + (mult > 1 ? 6 : 2.5) + (crit ? 2 : 0));
+        // Pendant une charge, la rupture monte bien plus vite : c'est le moment de l'interrompre
+        const gain = ((mult > 1 ? 6 : 2.5) + (crit ? 2 : 0)) * (target.chargeUntil ? CHARGE_BREAK : 1);
+        target.breakVal = Math.min(100, target.breakVal + gain);
         if (target.breakVal >= 100) {
           target.stunUntil = this.time + STUN_MS;
+          if (target.chargeUntil) {
+            target.chargeUntil = 0;
+            this.events.push({ t: 'interrupt', target: target.uid });
+          }
           this.events.push({ t: 'break', target: target.uid });
         }
       }

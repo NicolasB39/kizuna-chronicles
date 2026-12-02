@@ -44,6 +44,10 @@ export interface GameState {
   team: (string | null)[];
   /** Formation : les premiers emplacements de l'équipe forment l'avant */
   formation: FormationId;
+  /** Étoiles obtenues par étape (masque : 1 sans K.O., 2 rapide, 4 combo) */
+  stageStars: Record<number, number>;
+  /** Étape rejouée pour les étoiles (null = progression normale) */
+  replay: number | null;
   /** Étape en cours de combat (la plus haute étape battue = stage - 1) */
   stage: number;
   pity: { sinceSR: number; sinceUR: number; total: number };

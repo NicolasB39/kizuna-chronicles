@@ -1,14 +1,15 @@
 import { CHAR_BY_ID } from '../../data/characters';
 import { BOSS_QUOTES, heroLine, type LineKind } from '../../data/lines';
 import { sfx, vibrate } from '../../audio/sound';
-import { BOSS_PHASES, TIME_LIMIT, type Battle, type BattleEvent, type Unit } from '../../game/battle';
+import { BOSS_PHASES, CHARGE_MS, TIME_LIMIT, type Battle, type BattleEvent, type EnemyRole, type Unit } from '../../game/battle';
 import { claimIdle, IDLE_CAP_MS, idlePending, idleRates } from '../../game/idle';
 import { track } from '../../game/quests';
-import { castUlt, getBattle, lastOutcome, onBattle, pauseBattle, type Outcome } from '../../game/runner';
+import { battleStage, castUlt, getBattle, lastOutcome, onBattle, pauseBattle, replayStage, type Outcome } from '../../game/runner';
+import { countStars, starCrystals, starRules, starsText, starTimeMs, totalStars } from '../../game/stars';
 import { ambientLayer, refreshAmbient } from '../ambient';
 import { stageInfo } from '../../game/stages';
 import { store } from '../../game/store';
-import { toast } from '../dialog';
+import { openDialog, toast } from '../dialog';
 import { fmt, fmtDuration, h, svg } from '../dom';
 import { crystalIcon, goldIcon, icon } from '../icons';
 import { reducedMotion } from '../motion';
@@ -52,6 +53,26 @@ const STATUS_ICONS = {
   rage: '<path d="M12 3c2 4 6 6 6 11a6 6 0 01-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-3 0-5 1-8z"/>',
 };
 
+/** Rôles des ennemis : icône, nom, et conseil affiché la première fois qu'on en croise un */
+const ROLES: Record<EnemyRole, { label: string; icon: string; tip: string }> = {
+  healer: {
+    label: 'Guérisseur',
+    icon: '<path d="M12 5v14M5 12h14"/>',
+    tip: 'Guérisseur ennemi : il soigne ses alliés depuis l’arrière. Les ultimes de frappe peuvent l’atteindre.',
+  },
+  guardian: {
+    label: 'Gardien',
+    icon: '<path d="M12 3l7 3v5c0 5-3.5 8.2-7 10-3.5-1.8-7-5-7-10V6z"/>',
+    tip: 'Gardien ennemi : il provoque, tes héros doivent le frapper avant les autres.',
+  },
+  archer: {
+    label: 'Archer',
+    icon: '<path d="M5 19L19 5M19 5h-6M19 5v6M5 19l3-1M5 19l1-3"/>',
+    tip: 'Archer ennemi : il vise souvent ton arrière. Un tank qui provoque protège tes héros fragiles.',
+  },
+};
+const CHARGE_TIP = 'Attaque chargée : remplis la jauge de Rupture avant la fin du compte à rebours pour l’interrompre. En mode manuel, garde tes ultimes pour ce moment.';
+
 function enemyHue(name: string) {
   let x = 0;
   for (const ch of name) x = (x * 31 + ch.charCodeAt(0)) % 360;
@@ -77,6 +98,10 @@ export function combatView(ctx: Ctx): View {
   const title = h('h1', { tabindex: -1 });
   const subtitle = h('p', { class: 'scene-name' });
   const bossBadge = h('span', { class: 'boss-badge', hidden: true }, 'BOSS');
+  const replayBadge = h('span', { class: 'replay-badge', hidden: true }, 'REJEU');
+  const stageStarsEl = h('span', { class: 'stage-stars' });
+  const starTotal = h('span');
+  const stagesBtn = h('button', { class: 'btn small stages-btn', type: 'button', onclick: () => openStages(), 'aria-label': 'Étapes et étoiles' }, h('span', { class: 'star-icon', 'aria-hidden': 'true' }, '★'), starTotal);
   const autoBtn = h('button', {
     class: 'btn small auto-btn',
     type: 'button',
@@ -110,12 +135,15 @@ export function combatView(ctx: Ctx): View {
   const bossSegs = Array.from({ length: BOSS_PHASES }, () => h('div', { class: 'bar boss-seg' }, h('i')));
   const breakBar = h('div', { class: 'bar break-bar' }, h('i'));
   const breakLabel = h('span', { class: 'break-label' }, 'Rupture');
+  // Compte à rebours de l'attaque chargée : une fine barre sous la rupture (le nom remplace la phase)
+  const chargeBar = h('div', { class: 'bar charge-bar', hidden: true }, h('i'));
   const bossPanel = h(
     'div',
     { class: 'boss-panel', hidden: true },
     h('div', { class: 'boss-line' }, bossName, bossPhase),
     h('div', { class: 'boss-segs' }, ...bossSegs),
     h('div', { class: 'boss-line' }, breakLabel, breakBar),
+    chargeBar,
   );
 
   const cutHero = h('div', { class: 'cutin-hero' });
@@ -137,6 +165,15 @@ export function combatView(ctx: Ctx): View {
   // ---------- Héros (dock) ----------
   const dock = h('div', { class: 'dock', 'aria-label': 'Héros' });
   const modeHint = h('p', { class: 'mode-hint muted' });
+  const tipText = h('p');
+  const tipQueue: string[] = [];
+  const tipCard = h(
+    'div',
+    { class: 'tip-card', hidden: true, role: 'status' },
+    h('span', { class: 'tip-tag' }, 'Conseil'),
+    tipText,
+    h('button', { class: 'btn small', type: 'button', onclick: () => nextTip() }, 'OK'),
+  );
 
   // ---------- Coffre ----------
   const chestInfo = h('div', { class: 'chest-info' });
@@ -176,6 +213,7 @@ export function combatView(ctx: Ctx): View {
     { class: 'battle-box' },
     h('div', { class: 'battle-controls' }, turnStrip, h('div', { class: 'seg', role: 'group', 'aria-label': 'Vitesse du combat' }, ...speedBtns), autoBtn),
     arena,
+    tipCard,
     dock,
     modeHint,
   );
@@ -183,7 +221,7 @@ export function combatView(ctx: Ctx): View {
   const el = h(
     'section',
     { class: 'view combat' },
-    h('header', { class: 'view-head' }, h('div', {}, h('div', { class: 'stage-title' }, title, bossBadge), subtitle)),
+    h('header', { class: 'view-head' }, h('div', {}, h('div', { class: 'stage-title' }, title, bossBadge, replayBadge), h('div', { class: 'stage-sub' }, subtitle, stageStarsEl)), stagesBtn),
     battleBox,
     empty,
     chest,
@@ -208,11 +246,12 @@ export function combatView(ctx: Ctx): View {
         ? portrait(CHAR_BY_ID[u.heroId], 'sm')
         : h('div', { class: `enemy-face${u.boss ? ' boss' : ''}`, style: `--hue:${enemyHue(u.name)}` }, u.name[0]);
     const reticle = u.side === 'enemy' ? svg('<circle cx="12" cy="12" r="10.5" stroke-dasharray="4 3"/><path d="M12 0v3.5M12 20.5V24M0 12h3.5M20.5 12H24"/>', 'reticle') : null;
+    const role = u.role ? h('span', { class: `role-badge role-${u.role}`, title: ROLES[u.role].label }, svg(ROLES[u.role].icon, 'icon')) : null;
     const pos = u.boss ? 'left:calc(50% - 50px);top:96px' : `left:${slot[0]}%;top:${slot[1]}px`;
     return h(
       'div',
-      { class: `unit ${u.side}${u.boss ? ' boss' : ''}`, 'data-uid': u.uid, style: pos },
-      h('div', { class: 'unit-body' }, face, reticle),
+      { class: `unit ${u.side}${u.boss ? ' boss' : ''}`, 'data-uid': u.uid, style: pos, title: u.role ? `${u.name} · ${ROLES[u.role].label}` : undefined },
+      h('div', { class: 'unit-body' }, face, reticle, role),
       h('div', { class: 'bar hp' }, h('i')),
       h('span', { class: 'unit-name' }, u.boss ? u.name : u.name.split(' ')[0]),
       h('div', { class: 'st-row' }),
@@ -233,6 +272,23 @@ export function combatView(ctx: Ctx): View {
       nodes.set(u.uid, n);
       field.append(n);
     });
+    for (const role of new Set(enemies.map((u) => u.role).filter((r) => r !== undefined))) tip(`tip-${role}`, ROLES[role].tip);
+  }
+
+  /** Conseil affiché une seule fois (mémorisé dans la sauvegarde), dans une carte sous l'arène */
+  function tip(key: string, text: string) {
+    const s = store.s;
+    if (s.seen.includes(key)) return;
+    s.seen.push(key);
+    store.commit();
+    tipQueue.push(text);
+    if (tipCard.hidden) nextTip();
+  }
+
+  function nextTip() {
+    const text = tipQueue.shift();
+    tipCard.hidden = !text;
+    if (text) tipText.textContent = text;
   }
 
   function build(b: Battle | null) {
@@ -461,6 +517,21 @@ export function combatView(ctx: Ctx): View {
         sfx('break');
         vibrate(60);
         break;
+      case 'charge':
+        showBanner(`${e.name} en préparation !`, 'enemy');
+        vibrate([20, 40, 20]);
+        tip('tip-charge', CHARGE_TIP);
+        break;
+      case 'release':
+        showBanner(e.name, 'enemy');
+        shake(9);
+        sfx('crit');
+        vibrate([40, 30, 80]);
+        break;
+      case 'interrupt':
+        float(e.target, 'INTERROMPU !', 'break');
+        showBanner('Attaque interrompue !', 'ally');
+        break;
       case 'wave': {
         buildEnemies(b);
         const boss = b.boss;
@@ -546,8 +617,14 @@ export function combatView(ctx: Ctx): View {
     combo.classList.toggle('low', !!boss);
     if (boss) {
       bossName.textContent = boss.name;
-      bossPhase.textContent = boss.enrageUntil > b.time ? `Enragé · Phase ${boss.phase}/${BOSS_PHASES}` : `Phase ${boss.phase}/${BOSS_PHASES}`;
-      bossPhase.classList.toggle('rage', boss.enrageUntil > b.time);
+      const charging = boss.chargeUntil > 0;
+      const left = Math.max(0, boss.chargeUntil - b.time);
+      bossPhase.textContent = charging
+        ? `${boss.charge} · ${(left / 1000).toFixed(1).replace('.', ',')} s`
+        : boss.enrageUntil > b.time
+          ? `Enragé · Phase ${boss.phase}/${BOSS_PHASES}`
+          : `Phase ${boss.phase}/${BOSS_PHASES}`;
+      bossPhase.classList.toggle('rage', charging || boss.enrageUntil > b.time);
       const ratio = boss.hp / boss.maxHp;
       // La barre se vide de droite à gauche : le segment de droite part en premier (phase 1)
       bossSegs.forEach((seg, i) => {
@@ -557,7 +634,12 @@ export function combatView(ctx: Ctx): View {
       const broken = boss.stunUntil > b.time;
       (breakBar.firstChild as HTMLElement).style.width = `${boss.breakVal}%`;
       breakBar.classList.toggle('broken', broken);
-      breakLabel.textContent = broken ? 'Étourdi ×2' : 'Rupture';
+      // Attaque chargée : compte à rebours, rupture accélérée mise en évidence
+      chargeBar.hidden = !charging;
+      breakBar.classList.toggle('charging', charging);
+      nodes.get(boss.uid)?.classList.toggle('charging', charging);
+      breakLabel.textContent = broken ? 'Étourdi ×2' : charging ? 'Rupture ×1,5' : 'Rupture';
+      if (charging) (chargeBar.firstChild as HTMLElement).style.width = `${(left / CHARGE_MS) * 100}%`;
     }
 
     // Ordre des prochaines actions
@@ -581,10 +663,12 @@ export function combatView(ctx: Ctx): View {
     if (b.result && lastOutcome && !banner.textContent) {
       const o = lastOutcome;
       banner.className = `arena-banner show ${o.result}`;
-      banner.textContent =
-        o.result === 'win'
-          ? `Victoire ! +${fmt(o.gold)} or · +${o.crystals} cristaux${o.mvp ? ` · MVP ${o.mvp}` : ''}`
-          : 'Défaite… Monte tes héros de niveau, nouvel essai';
+      if (o.result === 'win') {
+        banner.replaceChildren(
+          `Victoire ! +${fmt(o.gold)} or · +${o.crystals} cristaux${o.mvp ? ` · MVP ${o.mvp}` : ''}`,
+          h('span', { class: 'banner-stars' }, starsText(o.stars), o.newStars ? ` +${o.newStars} étoile${o.newStars > 1 ? 's' : ''}` : ''),
+        );
+      } else banner.textContent = o.replay ? 'Défaite… Retour à l’étape en cours' : 'Défaite… Monte tes héros de niveau, nouvel essai';
       sfx(o.result === 'win' ? 'win' : 'lose');
       if (o.result === 'win') {
         const mvpUnit = b.units.find((u) => u.heroId === o.mvpId);
@@ -618,6 +702,7 @@ export function combatView(ctx: Ctx): View {
       { class: 'recap', role: 'status' },
       confetti,
       h('strong', { class: 'recap-title' }, 'Boss vaincu !'),
+      h('span', { class: 'recap-stars', 'aria-label': `${countStars(o.stars)} étoiles sur 3` }, starsText(o.stars)),
       def ? portrait(def, 'md') : null,
       def ? h('span', { class: 'recap-mvp' }, `MVP · ${def.name}`) : null,
       h(
@@ -658,7 +743,8 @@ export function combatView(ctx: Ctx): View {
 
   function renderStatic() {
     const s = store.s;
-    const info = stageInfo(s.stage);
+    const stage = battleStage();
+    const info = stageInfo(stage);
     const scene = (info.chapter - 1) % SCENES.length;
     arena.dataset.scene = String(scene);
     const b = current;
@@ -666,12 +752,66 @@ export function combatView(ctx: Ctx): View {
     subtitle.textContent = SCENES[scene] + wave;
     title.textContent = `Chapitre ${info.chapter} · Étape ${info.index}/10`;
     bossBadge.hidden = !info.boss;
+    replayBadge.hidden = s.replay === null;
+    const mask = s.stageStars[stage] ?? 0;
+    stageStarsEl.textContent = stage < s.stage ? starsText(mask) : '';
+    stageStarsEl.setAttribute('aria-label', `${countStars(mask)} étoiles sur 3`);
+    starTotal.textContent = String(totalStars(s));
     autoBtn.setAttribute('aria-pressed', String(s.auto));
     speedBtns.forEach((btn, i) => btn.setAttribute('aria-pressed', String(s.speed === i + 1)));
     modeHint.textContent = s.auto
       ? 'AUTO : les ultimes partent dès que la jauge bleue est pleine.'
       : 'Manuel : touche un héros PRÊT pour lancer son ultime au bon moment.';
     renderChest();
+  }
+
+  /** Liste des étapes par chapitre, avec leurs étoiles ; une étape franchie peut être rejouée */
+  function openStages() {
+    const s = store.s;
+    const current = stageInfo(s.stage).chapter;
+    const rules = h('ul', { class: 'star-rules' }, ...starRules(false).map((r) => h('li', {}, h('span', { class: 'star-icon' }, '★'), r)));
+    const chapters = Array.from({ length: current }, (_, i) => current - i).map((ch) => {
+      const first = (ch - 1) * 10 + 1;
+      const stages = Array.from({ length: 10 }, (_, i) => first + i);
+      const got = stages.reduce((t, st) => t + countStars(s.stageStars[st] ?? 0), 0);
+      return h(
+        'section',
+        { class: 'chapter-stars' },
+        h('div', { class: 'chapter-head' }, h('strong', {}, `Chapitre ${ch}`), h('span', { class: 'muted' }, `★ ${got}/30`)),
+        h(
+          'div',
+          { class: 'stage-grid' },
+          ...stages.map((st) => {
+            const { index, boss } = stageInfo(st);
+            const cleared = st < s.stage;
+            const playing = st === battleStage();
+            return h(
+              'button',
+              {
+                class: `stage-cell${boss ? ' boss' : ''}${playing ? ' playing' : ''}`,
+                type: 'button',
+                disabled: !cleared && st !== s.stage,
+                'aria-label': `Étape ${index}${boss ? ' (boss)' : ''}${cleared ? `, ${countStars(s.stageStars[st] ?? 0)} étoiles` : st === s.stage ? ', en cours' : ', verrouillée'}`,
+                onclick: () => {
+                  // Étape en cours sans rejeu : rien à changer, on garde le combat actuel
+                  if (cleared || s.replay !== null) replayStage(cleared ? st : null);
+                  dialog.close();
+                  if (cleared) toast(`Rejeu de l’étape ${index} : vise les étoiles manquantes`);
+                },
+              },
+              h('strong', {}, boss ? 'BOSS' : String(index)),
+              h('span', { class: 'cell-stars' }, cleared ? starsText(s.stageStars[st] ?? 0) : st === s.stage ? 'en cours' : '·'),
+            );
+          }),
+        ),
+      );
+    });
+    const { dialog } = openDialog('Étapes et étoiles', [
+      h('p', { class: 'muted' }, `Chaque étape a trois étoiles. Une nouvelle étoile rapporte ${starCrystals(false)} cristaux (${starCrystals(true)} sur un boss). Touche une étape franchie pour la rejouer.`),
+      rules,
+      h('p', { class: 'muted small' }, `Boss : victoire en moins de ${starTimeMs(true) / 1000} s.`),
+      ...chapters,
+    ]);
   }
 
   function renderChest() {
